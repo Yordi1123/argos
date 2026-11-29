@@ -99,7 +99,7 @@ export default function App() {
     onSesionExpirada(() => {
       setUser(null);
       olvidarDatos();
-      setAviso('Tu sesión terminó. Vuelve a ingresar para continuar.');
+      setAviso('Su sesión ha finalizado. Inicie sesión nuevamente para continuar.');
       setPage('login');
     });
   }, [olvidarDatos]);
@@ -222,7 +222,7 @@ export default function App() {
         <div className="v5-cuenta-layout">
           <CambioContrasena
             user={user} obligatorio
-            onListo={() => { setUser({ ...user, debe_cambiar: false }); toast('Contraseña guardada. Ya puedes usar el panel'); }}
+            onListo={() => { setUser({ ...user, debe_cambiar: false }); toast('Contraseña actualizada correctamente'); }}
             onCancelar={() => void salir()}
           />
         </div>
@@ -264,11 +264,11 @@ export default function App() {
       const e = events[selected];
       if (!e) return false;
       if (!puede.revisar(user.rol)) {
-        toast('Tu rol no permite emitir dictámenes.');
+        toast('Su rol no cuenta con permisos para emitir dictámenes.');
         return false;
       }
       if (!REVISABLES.includes(e.estado)) {
-        toast(`El evento está en ${e.estado}: no admite dictamen.`);
+        toast(`El evento no admite dictamen en su estado actual (${e.state}).`);
         return false;
       }
       const decision = ACCION_A_DECISION[action];
@@ -276,7 +276,7 @@ export default function App() {
       if (decision === 'CONFIRMAR') {
         placa = (action === 'Corregir' ? plate : e.plate).toUpperCase().trim();
         if (!PLACA_UI.test(placa)) {
-          toast('Formato de placa inválido. Usa ABC-123.');
+          toast('Formato de placa inválido (ej. ABC-123).');
           return false;
         }
       }
@@ -286,14 +286,14 @@ export default function App() {
         if ((err as { status?: number }).status !== 401) toast(`No se guardó el dictamen: ${(err as Error).message}`);
         return false;
       }
-      toast('Dictamen pericial guardado correctamente');
+      toast('Dictamen registrado');
       await Promise.all([refresh(), loadDetail(e.id)]);
       return true;
     },
     reset: async () => {
       await refresh();
       await loadDetail(selectedId);
-      toast('Datos recargados desde el servidor');
+      toast('Datos actualizados');
     },
   };
 
@@ -368,11 +368,11 @@ export default function App() {
           </nav>
 
           <div className="sidebar-bottom-card">
-            <div className="control-point-status" title={online ? 'Servidor ARGOS conectado' : 'Sin conexión con el servidor'}>
+            <div className="control-point-status" title={online ? 'Sistema en línea' : 'Sin conexión con el servidor'}>
               <span className="live-dot-pulse" style={online ? undefined : { background: '#ef4444' }} />
               <div>
-                <b>{online ? 'Servidor ARGOS conectado' : 'Sin conexión'}</b>
-                <small>{online ? `${events.length} eventos · actualiza cada ${POLL_MS / 1000} s` : 'Reintentando…'}</small>
+                <b>{online ? 'Sistema en línea' : 'Sin conexión'}</b>
+                <small>{online ? `${events.length} ${events.length === 1 ? 'evento registrado' : 'eventos registrados'}` : 'Reintentando…'}</small>
               </div>
             </div>
             <button className="sidebar-access-btn" onClick={() => void salir()}>
@@ -395,13 +395,13 @@ export default function App() {
             </div>
 
             <div className="topbar-search">
-              <span className="search-icon">🔍</span>
-              <input type="text" placeholder="Buscar por placa, evento o sensor..." onClick={() => go('events')} readOnly />
+              <span className="search-icon"><Icon name="search" /></span>
+              <input type="text" placeholder="Buscar por placa o ID de evento…" onClick={() => go('events')} readOnly />
             </div>
 
             <div className="topbar-right">
               <div className="time-pill">
-                <span className="time-icon">🕒</span>
+                <span className="time-icon"><Icon name="clock" /></span>
                 <span>
                   {now.toLocaleString('es-PE', {
                     timeZone: 'America/Lima',
@@ -457,8 +457,8 @@ export default function App() {
           <main key={vista} className="v5-page-container">
             {(views[vista] ?? views.dash)()}
             <footer className="v5-footer">
-              <span>ARGOS v{__APP_VERSION__} — Sistema Inteligente de Visión Vial · Nuevo Chimbote</span>
-              <span>Inspirado en la estética Glassmorphism Dashboard V5</span>
+              <span>ARGOS v{__APP_VERSION__} · Sistema de Control y Revisión Vial</span>
+              <span>Uso interno autorizado · Ley N.° 29733</span>
             </footer>
           </main>
         </div>

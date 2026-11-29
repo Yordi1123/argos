@@ -39,14 +39,14 @@ const STATE_COLOR: Record<EventState, string> = {
 function NoEvents({ c, title }: { c: Ctx; title: string }) {
   return (
     <>
-      <Heading title={title} sub="Sin eventos registrados todavía." />
+      <Heading title={title} sub="Sin registros disponibles." />
       <Glass>
         <div className="empty-state-box">
           <span className="empty-icon"><Icon name="search" /></span>
           <p>
-            {!c.online ? 'No hay conexión con el servidor ARGOS.'
+            {!c.online ? 'Sin conexión con el servidor.'
               : !c.loaded ? 'Cargando eventos…'
-              : 'Aún no hay eventos. Se mostrarán aquí cuando el agente de captura registre el primero.'}
+              : 'No hay eventos registrados.'}
           </p>
         </div>
       </Glass>
@@ -55,7 +55,7 @@ function NoEvents({ c, title }: { c: Ctx; title: string }) {
 }
 
 const ACCION_TITULO: Record<string, string> = {
-  EVENTO_REGISTRADO: 'Evento registrado por el agente de captura',
+  EVENTO_REGISTRADO: 'Evento registrado',
   CAMBIO_ESTADO: 'Cambio de estado',
   ANALISIS_FALLIDO: 'Intento de análisis fallido',
 };
@@ -91,9 +91,9 @@ export function Dashboard({ c }: { c: Ctx }) {
 
   const kpis = [
     { title: 'Vehículos Supervisados', val: 1284, sub: 'Aforo diario registrado', trend: '+14.2%', up: true, icon: 'car', page: 'monitor' as Page, color: '#3b82f6', hex: 'blue' },
-    { title: 'Infracciones Detectadas', val: total, sub: 'Eventos registrados por el sistema', trend: '-2.4%', up: false, icon: 'speedometer', page: 'events' as Page, color: '#ef4444', hex: 'red' },
-    { title: 'Pendientes de Revisión', val: p, sub: 'Requieren arbitraje pericial', trend: '+5.0%', up: true, icon: 'shield', page: 'review' as Page, color: '#f59e0b', hex: 'amber' },
-    { title: 'Evidencias Validadas', val: v, sub: 'Dictámenes concluidos', trend: '+18.6%', up: true, icon: 'check', page: 'reports' as Page, color: '#10b981', hex: 'emerald' },
+    { title: 'Infracciones Detectadas', val: total, sub: 'Eventos registrados', trend: '-2.4%', up: false, icon: 'speedometer', page: 'events' as Page, color: '#ef4444', hex: 'red' },
+    { title: 'Pendientes de Revisión', val: p, sub: 'En cola de revisión', trend: '+5.0%', up: true, icon: 'shield', page: 'review' as Page, color: '#f59e0b', hex: 'amber' },
+    { title: 'Evidencias Validadas', val: v, sub: 'Dictámenes emitidos', trend: '+18.6%', up: true, icon: 'check', page: 'reports' as Page, color: '#10b981', hex: 'emerald' },
   ];
 
   return (
@@ -104,8 +104,8 @@ export function Dashboard({ c }: { c: Ctx }) {
           <>
             {resumenParaRol(c.user, c.events, c.loaded)}
             {c.user.acceso_anterior && (
-              <span className="dash-ultimo-acceso" title="Si no reconoces este ingreso, cambia tu contraseña">
-                {' '}Tu último ingreso fue {cuandoFue(c.user.acceso_anterior)}.
+              <span className="dash-ultimo-acceso" title="Si no reconoce este acceso, actualice su contraseña">
+                {' '}Último acceso: {cuandoFue(c.user.acceso_anterior)}.
               </span>
             )}
           </>
@@ -126,11 +126,11 @@ export function Dashboard({ c }: { c: Ctx }) {
         <Glass className="dash-primeros-pasos" role="note">
           <span className="dash-pp-icono"><Icon name="users" /></span>
           <div>
-            <b>Primeros pasos</b>
-            <p>Crea las cuentas de tu equipo para que puedan revisar eventos. Cada persona recibirá una contraseña temporal.</p>
+            <b>Configuración de cuentas</b>
+            <p>Registre las cuentas de operadores y revisores autorizados para habilitar el flujo de trabajo.</p>
           </div>
-          <button className="primary-glass-btn" onClick={() => c.go('users')}>Crear cuentas</button>
-          <button className="glass-btn sm" onClick={() => setPrimerosPasosVisto(true)}>Ahora no</button>
+          <button className="primary-glass-btn" onClick={() => c.go('users')}>Gestionar cuentas</button>
+          <button className="glass-btn sm" onClick={() => setPrimerosPasosVisto(true)}>Omitir</button>
         </Glass>
       )}
 
@@ -204,10 +204,10 @@ export function Dashboard({ c }: { c: Ctx }) {
         {/* Widget Donut Glasssy V5 */}
         <Glass className="v5-donut-card">
           <div className="card-top-row">
-            <h2>Resolución Pericial</h2>
+            <h2>Estado de Eventos</h2>
             <span className="tag-pill">{total} Eventos</span>
           </div>
-          <small className="muted">Estado de todos los eventos registrados</small>
+          <small className="muted">Distribución general</small>
 
           <div className="dash-donut-cuerpo">
           <div className="donut-wrap">
@@ -255,11 +255,11 @@ export function Dashboard({ c }: { c: Ctx }) {
       <Glass className="v5-table-card dash-entrada-tabla">
         <div className="table-card-header">
           <div>
-            <h2>Actividad Reciente en Vía</h2>
-            <small className="muted">Últimos vehículos con exceso de velocidad captados por radar óptico</small>
+            <h2>Eventos Recientes</h2>
+            <small className="muted">Últimos registros recibidos</small>
           </div>
           <button className="glass-btn sm" onClick={() => c.go('events')}>
-            Ver todas las infracciones →
+            Ver todos los eventos →
           </button>
         </div>
         <EventTable list={c.events.slice(0, 5)} onOpen={c.open} onSort={c.sortSpeed} />
@@ -413,7 +413,7 @@ export function EventsPage({ c }: { c: Ctx }) {
     <>
       <Heading
         title="Eventos Detectados"
-        sub="Historial completo de infracciones viales con metadatos periciales y firmas digitales."
+        sub="Registro general de eventos, lecturas y dictámenes."
         actions={
           <div className="actions">
             <button className="primary-glass-btn" onClick={() => c.exportCSV(list)}>
@@ -458,7 +458,7 @@ export function Evidence({ c }: { c: Ctx }) {
     <>
       <Heading
         title="Biblioteca de Evidencias"
-        sub="Fotogramas originales, recortes de placa y análisis periciales de cada infracción."
+        sub="Registro fotográfico con verificación de integridad SHA-256."
         actions={<button className="glass-btn" onClick={() => setGrid(!grid)}>{grid ? 'Vista de tabla' : 'Vista de cuadrícula'}</button>}
       />
       <Glass className="slim">
@@ -491,7 +491,7 @@ export function Evidence({ c }: { c: Ctx }) {
                   <span className="excess-delta-tag">+{(e.speed - e.limit).toFixed(1)}</span>
                 </div>
                 <div className="card-action-bar">
-                  <span className="open-link">Abrir expediente pericial →</span>
+                  <span className="open-link">Ver expediente →</span>
                 </div>
               </div>
             </Glass>
@@ -510,7 +510,7 @@ export function DeteccionPlacas({ c }: { c: Ctx }) {
     <>
       <Heading
         title="Detección de Placas"
-        sub="Sube la foto de un vehículo: YOLOv11s busca la placa y el OCR intenta leerla. Es solo una prueba: no crea eventos ni guarda la imagen."
+        sub="Verificación puntual de detección y lectura de placas sobre imágenes individuales."
       />
       <PanelVision toast={c.toast} />
     </>
@@ -586,7 +586,7 @@ export function Monitor({ c }: { c: Ctx }) {
       <Glass style={{ marginTop: 20 }}>
         <div className="card-top-row">
           <h2>Flujo Reciente de Infracciones</h2>
-          <span className="muted">Evidencias firmadas digitalmente</span>
+          <span className="muted">Últimos registros del punto de control</span>
         </div>
         <EventTable list={c.events.slice(0, 4)} onOpen={c.open} />
       </Glass>
@@ -594,7 +594,7 @@ export function Monitor({ c }: { c: Ctx }) {
   );
 }
 
-/* ---------------- Detalle / Revisión Forense ---------------- */
+/* ---------------- Detalle / Revisión ---------------- */
 export function Detail({ c, review }: { c: Ctx; review: boolean }) {
   const e = c.events[c.selected] ?? c.events[0];
   const [zoom, setZoom] = useState(false);
@@ -603,7 +603,7 @@ export function Detail({ c, review }: { c: Ctx; review: boolean }) {
   const [saving, setSaving] = useState(false);
   const [corrected, setCorrected] = useState(e?.plate ?? '');
 
-  if (!e) return <NoEvents c={c} title={review ? 'Estación de Arbitraje Pericial de Placas' : 'Expediente Forense'} />;
+  if (!e) return <NoEvents c={c} title={review ? 'Revisión de Placas' : 'Expediente de Evento'} />;
 
   const d = c.detail?.id === e.id ? c.detail : null;
   const fotos = d?.evidencias.filter((x) => x.tipo === 'FOTO') ?? [];
@@ -613,24 +613,26 @@ export function Detail({ c, review }: { c: Ctx; review: boolean }) {
   const canReview = REVISABLES.includes(e.estado);
   const esRevisor = puede.revisar(c.user.rol);
 
-  // Desglose de confianza de caracteres para la inspección forense
+  // Desglose de confianza de caracteres para la inspección
   const chars = e.plate.split('');
 
   return (
     <>
       <Heading
-        title={review ? 'Estación de Arbitraje Pericial de Placas' : `Expediente Forense ${e.shortId}`}
+        title={review ? 'Revisión de Placas' : `Expediente ${e.shortId}`}
         sub={`Capturado el ${e.dateLabel} a las ${e.time}${d ? ` · ${d.ubicacion}` : ''}`}
         actions={<button className="glass-btn" onClick={() => c.go('events')}>← Volver a eventos</button>}
       />
 
       <div className="glass-notice">
         {e.reason ? (
-          <><b>Evento incierto:</b> {e.reason}. Requiere evaluación del perito técnico.</>
+          <><b>Evento incierto:</b> {e.reason}. Requiere revisión manual.</>
+        ) : !canReview ? (
+          <><b>Dictamen emitido:</b> Estado <b>{e.state}</b> · Placa registrada <b>{e.plate}</b>.</>
         ) : ultimo ? (
-          <><b>Dictamen Pericial Asistido:</b> El módulo de visión{ultimo.modelo_version ? ` (${ultimo.modelo_version})` : ''} propuso la placa <b>{e.plate}</b> con una confianza del <b>{e.confidence}%</b>{e.priority != null ? <> y prioridad D2 <b>{e.priority.toFixed(3)}</b></> : null}. La decisión final corresponde al perito técnico.</>
+          <><b>Propuesta automática:</b> Placa candidata <b>{e.plate}</b> · Confianza <b>{e.confidence}%</b>{ultimo.modelo_version ? ` (${ultimo.modelo_version})` : ''}.</>
         ) : (
-          <><b>Pendiente de análisis:</b> el módulo de visión aún no procesa este evento.</>
+          <><b>En cola de análisis:</b> pendiente de procesamiento por el módulo de visión.</>
         )}
       </div>
 
@@ -678,11 +680,11 @@ export function Detail({ c, review }: { c: Ctx; review: boolean }) {
         <div>
           <Glass>
             <div className="card-top-row">
-              <h2>Análisis OCR Forense</h2>
+              <h2>Lectura y Revisión</h2>
               <Badge state={e.state} />
             </div>
 
-            <small className="muted">DESGLOSE DE CARACTERES EVALUADOS</small>
+            <small className="muted">CARACTERES EVALUADOS</small>
             <div className="forensic-chars-row">
               {chars.map((ch, idx) => (
                 <div key={idx} className="char-badge">
@@ -709,9 +711,9 @@ export function Detail({ c, review }: { c: Ctx; review: boolean }) {
 
             {review && !canReview ? (
               <div className="glass-notice" style={{ marginTop: 22 }}>
-                Este evento está en estado <b>{e.state}</b> ({e.estado}) y no admite un nuevo dictamen.
+                Este evento ya cuenta con dictamen (<b>{e.state}</b>) y no admite modificaciones.
                 <button className="glass-btn block" style={{ marginTop: 12 }} onClick={() => c.go('events')}>
-                  Elegir otro evento →
+                  Seleccionar otro evento →
                 </button>
               </div>
             ) : review ? (
@@ -720,8 +722,8 @@ export function Detail({ c, review }: { c: Ctx; review: boolean }) {
                   <div className="notes-header">
                     <span className="notes-label-icon"><Icon name="edit" /></span>
                     <div className="notes-label-text">
-                      <strong>Observaciones del Perito Técnico:</strong>
-                      <small>Fundamentación obligatoria para el dictamen pericial homologado</small>
+                      <strong>Observaciones</strong>
+                      <small>Opcional · Se registra junto al dictamen en la auditoría</small>
                     </div>
                   </div>
 
@@ -730,7 +732,7 @@ export function Detail({ c, review }: { c: Ctx; review: boolean }) {
                       id="notes"
                       rows={3}
                       className="glass-textarea"
-                      placeholder="Añade observaciones técnicas para el acta pericial..."
+                      placeholder="Observaciones adicionales sobre la evidencia o lectura…"
                       value={notes}
                       onChange={(x) => setNotes(x.target.value)}
                     />
@@ -787,7 +789,7 @@ export function Detail({ c, review }: { c: Ctx; review: boolean }) {
                 style={{ marginTop: 24 }}
                 onClick={() => c.go('review')}
               >
-                Abrir Estación de Revisión Pericial →
+                Ir a Revisión →
               </button>
             ) : null}
           </Glass>
@@ -819,10 +821,10 @@ export function Detail({ c, review }: { c: Ctx; review: boolean }) {
       {modal && (
         <div className="v5-modal-backdrop" onClick={() => setModal(null)}>
           <div className="v5-modal" onClick={(x) => x.stopPropagation()}>
-            <div className="eyebrow-tag">DICTAMEN PERICIAL</div>
+            <div className="eyebrow-tag">CONFIRMACIÓN DE DICTAMEN</div>
             <h1 style={{ fontSize: 24, margin: '8px 0' }}>{modal} lectura</h1>
             <p className="muted">
-              Se registrará tu dictamen en el expediente digital de {e.shortId} a nombre de <b>{c.user.nombre}</b>. Esta acción queda en la auditoría y no se puede deshacer.
+              Se registrará el dictamen para {e.shortId} bajo la cuenta de <b>{c.user.nombre}</b>. Esta acción es irreversible.
             </p>
             {modal === 'Corregir' && (
               <label>
@@ -942,10 +944,10 @@ const fechaCorta = (iso: string) => new Date(iso).toLocaleString('es-PE', { time
 export function Devices() {
   const s = useSesionCaptura();
   const devs = [
-    { name: 'Microcontrolador ESP32', icon: 'cpu', status: 'Activo', enlace: 'USB', res: '1 µs', funcion: 'Tiempos t1 · t2', conexion: 'Laptop' },
+    { name: 'Microcontrolador ESP32', icon: 'cpu', status: 'Activo', enlace: 'USB', res: '1 µs', funcion: 'Tiempos t1 · t2', conexion: 'Estación local' },
     { name: 'Barrera Fotoeléctrica 1', icon: 'monitor', status: 'Activo', enlace: 'GPIO', res: '1 µs', funcion: 'Inicio (t1)', conexion: 'ESP32' },
     { name: 'Barrera Fotoeléctrica 2', icon: 'monitor', status: 'Activo', enlace: 'GPIO', res: '1 µs', funcion: 'Fin (t2)', conexion: 'ESP32' },
-    { name: 'Cámara IP CAM-01', icon: 'camera', status: '1080p', enlace: 'RTSP', res: '1080p', funcion: 'Foto del vehículo', conexion: 'Laptop' },
+    { name: 'Cámara IP CAM-01', icon: 'camera', status: '1080p', enlace: 'RTSP', res: '1080p', funcion: 'Captura vehicular', conexion: 'Estación local' },
   ];
 
   return (
@@ -1016,7 +1018,7 @@ export function Settings({ c }: { c: Ctx }) {
   const params = [
     {
       title: 'Distancia entre barreras',
-      sub: 'Separación medida en campo entre las barreras 1 y 2',
+      sub: 'Separación calibrada entre barreras ópticas',
       val: s ? Number(s.distancia_m).toFixed(2) : '—',
       unit: 'metros',
       precision: s ? 'Medida en campo' : 'Sin sesión de captura',
@@ -1025,16 +1027,16 @@ export function Settings({ c }: { c: Ctx }) {
     },
     {
       title: 'Límite de velocidad en tramo',
-      sub: 'Velocidad máxima del tramo supervisado',
+      sub: 'Velocidad máxima permitida en el tramo',
       val: s ? String(Number(s.limite_kmh)) : String(LIMIT),
       unit: 'km/h',
-      precision: 'Definido al abrir la sesión',
+      precision: 'Definido por sesión',
       icon: 'speedometer',
       status: 'Configurado',
     },
     {
       title: 'Cámara óptica asignada',
-      sub: 'Sensor fotográfico de captura',
+      sub: 'Unidad óptica del punto de control',
       val: 'CAM-01',
       unit: 'Av. Pacífico',
       precision: '1080p @ 30 FPS · HDR',
@@ -1043,7 +1045,7 @@ export function Settings({ c }: { c: Ctx }) {
     },
     {
       title: 'Incertidumbre de medición',
-      sub: 'Margen sumado al límite antes de registrar una infracción',
+      sub: 'Tolerancia aplicada sobre el límite reglamentario',
       val: s ? `± ${Number(s.incertidumbre_kmh).toFixed(1)}` : '—',
       unit: 'km/h',
       precision: s?.latencia_camara_ms != null ? `Latencia de cámara ${Number(s.latencia_camara_ms)} ms` : 'Latencia de cámara —',
@@ -1056,7 +1058,7 @@ export function Settings({ c }: { c: Ctx }) {
     <>
       <Heading
         title="Configuración y Parámetros del Sistema"
-        sub="Calibración de la sesión de captura y almacenamiento de evidencias."
+        sub="Calibración de la sesión de captura y custodia de evidencias."
         actions={
           s && !s.cerrada_en
             ? <span className="badge-pill valid"><span className="b-dot" /> Sesión de captura abierta</span>
@@ -1065,12 +1067,11 @@ export function Settings({ c }: { c: Ctx }) {
       />
 
       <div className="v5-analytics-grid equal">
-        {/* Parámetros de Radar Vial Rediseñados */}
         <Glass className="settings-panel-card">
           <div className="card-top-row">
             <div>
-              <h2>Parámetros de Radar Vial</h2>
-              <small className="muted">Calibración con la que el backend calcula cada velocidad</small>
+              <h2>Parámetros de Medición</h2>
+              <small className="muted">Calibración activa de la sesión</small>
             </div>
             {s && <span className="cert-pill">Sesión #{s.id}</span>}
           </div>
@@ -1103,10 +1104,10 @@ export function Settings({ c }: { c: Ctx }) {
           </div>
 
           <div className="params-lock-footer">
-            <span className="lock-icon-chip">🔒</span>
+            <span className="lock-icon-chip"><Icon name="lock" /></span>
             <div>
-              <b>Parámetros por Sesión</b>
-              <small>Se fijan al abrir cada jornada de captura; para cambiarlos se abre una nueva sesión</small>
+              <b>Parámetros por sesión</b>
+              <small>Definidos al iniciar cada jornada de captura</small>
             </div>
           </div>
         </Glass>
@@ -1135,7 +1136,7 @@ export function Settings({ c }: { c: Ctx }) {
             </div>
 
             <div className="storage-bar-legend">
-              <span>Carpeta montada en solo lectura</span>
+              <span>Montaje en solo lectura</span>
               <span className="tick">SHA-256 verificado ✓</span>
             </div>
           </div>
@@ -1145,21 +1146,21 @@ export function Settings({ c }: { c: Ctx }) {
               <span className="spec-dot" />
               <div>
                 <strong>Integridad SHA-256</strong>
-                <small>El hash se verifica al registrar cada foto y cada vez que se muestra; si no coincide, no se muestra</small>
+                <small>Verificación criptográfica en registro y consulta</small>
               </div>
             </div>
             <div className="security-spec-item">
               <span className="spec-dot" />
               <div>
-                <strong>Auditoría Inalterable</strong>
-                <small>Cada cambio de estado y dictamen queda con su autor; la base de datos impide modificarlo o borrarlo</small>
+                <strong>Auditoría inalterable</strong>
+                <small>Registro inmutable de transiciones y dictámenes en base de datos</small>
               </div>
             </div>
             <div className="security-spec-item">
               <span className="spec-dot" />
               <div>
-                <strong>Trazabilidad Local Segura</strong>
-                <small>Persistencia sin dependencias externas</small>
+                <strong>Custodia local</strong>
+                <small>Almacenamiento autónomo sin servicios externos</small>
               </div>
             </div>
           </div>
@@ -1167,10 +1168,10 @@ export function Settings({ c }: { c: Ctx }) {
           <div className="reset-demo-card">
             <div>
               <strong>Sincronización</strong>
-              <small>Vuelve a cargar los eventos y dictámenes desde el servidor ARGOS</small>
+              <small>Actualizar eventos y dictámenes desde el servidor</small>
             </div>
             <button id="btn-reset" className="glass-btn sm danger" onClick={() => setConfirm(true)}>
-              Recargar datos
+              Actualizar datos
             </button>
           </div>
         </Glass>
@@ -1180,13 +1181,13 @@ export function Settings({ c }: { c: Ctx }) {
         <div className="v5-modal-backdrop" onClick={() => setConfirm(false)}>
           <div className="v5-modal" onClick={(x) => x.stopPropagation()}>
             <div className="eyebrow-tag">SINCRONIZACIÓN</div>
-            <h1 style={{ fontSize: 22, margin: '8px 0' }}>¿Recargar datos?</h1>
+            <h1 style={{ fontSize: 22, margin: '8px 0' }}>¿Actualizar datos?</h1>
             <p className="muted" style={{ lineHeight: 1.5 }}>
-              Se volverán a pedir todos los eventos al servidor. Los dictámenes ya guardados no se modifican.
+              Se consultarán nuevamente los registros del servidor. Los dictámenes ya emitidos se conservan.
             </p>
             <div className="actions" style={{ justifyContent: 'flex-end', marginTop: 24 }}>
               <button className="glass-btn" onClick={() => setConfirm(false)}>Cancelar</button>
-              <button className="primary-glass-btn" onClick={() => { void c.reset(); setConfirm(false); }}>Recargar</button>
+              <button className="primary-glass-btn" onClick={() => { void c.reset(); setConfirm(false); }}>Actualizar</button>
             </div>
           </div>
         </div>

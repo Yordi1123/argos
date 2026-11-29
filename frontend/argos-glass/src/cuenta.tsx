@@ -21,9 +21,9 @@ export function CambioContrasena({ user, obligatorio, onListo, onCancelar }: {
   // El backend ignora los espacios al inicio y al final: se valida igual aquí.
   const limpia = nueva.trim();
   const reglas = [
-    { ok: limpia.length >= MIN, txt: `Al menos ${MIN} caracteres (una frase es más fácil de recordar)` },
+    { ok: limpia.length >= MIN, txt: `Mínimo ${MIN} caracteres` },
     { ok: !!nueva && nueva !== actual, txt: 'Distinta de la contraseña actual' },
-    { ok: !!nueva && nueva.toLowerCase() !== user.email.toLowerCase(), txt: 'Distinta de tu correo' },
+    { ok: !!nueva && nueva.toLowerCase() !== user.email.toLowerCase(), txt: 'Distinta de su correo electrónico' },
     { ok: !!nueva && nueva === repite, txt: 'Ambas contraseñas coinciden' },
   ];
   const valida = !!actual && reglas.every((r) => r.ok);
@@ -60,12 +60,12 @@ export function CambioContrasena({ user, obligatorio, onListo, onCancelar }: {
           <span className="live-dot-pulse green" /> {user.email}
         </span>
         <h1 className="login-card-title" id="cc-titulo">
-          {obligatorio ? 'Crea tu contraseña' : 'Cambiar contraseña'}
+          {obligatorio ? 'Definir contraseña' : 'Cambiar contraseña'}
         </h1>
         <p className="login-card-sub">
           {obligatorio
-            ? 'Ingresaste con una contraseña temporal. Antes de usar el panel, elige una contraseña personal que solo tú conozcas.'
-            : 'Al cambiarla se cerrarán tus sesiones abiertas en otros navegadores.'}
+            ? 'Por seguridad, establezca una contraseña personal antes de continuar.'
+            : 'Al actualizarla se cerrarán las sesiones activas en otros navegadores.'}
         </p>
       </div>
 
@@ -76,7 +76,7 @@ export function CambioContrasena({ user, obligatorio, onListo, onCancelar }: {
         <input type="text" name="username" autoComplete="username" value={user.email} readOnly hidden />
         {campo('cc-actual', obligatorio ? 'Contraseña temporal' : 'Contraseña actual', actual, setActual, 'current-password')}
         {campo('cc-nueva', 'Nueva contraseña', nueva, setNueva, 'new-password')}
-        {campo('cc-repite', 'Repite la nueva contraseña', repite, setRepite, 'new-password')}
+        {campo('cc-repite', 'Confirmar nueva contraseña', repite, setRepite, 'new-password')}
 
         <ul className="lg-requisitos" aria-live="polite">
           {reglas.map((r) => <li key={r.txt} className={r.ok ? 'ok' : ''}>{r.txt}</li>)}

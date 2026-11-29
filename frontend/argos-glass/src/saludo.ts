@@ -31,20 +31,20 @@ export function cuandoFue(iso: string, ahora = new Date()): string {
 
 export function tituloSaludo(user: Sesion): string {
   const nombre = nombreDePila(user.nombre);
-  const base = user.acceso_anterior ? saludoSegunHora() : 'Te damos la bienvenida a ARGOS';
+  const base = saludoSegunHora();
   return nombre ? `${base}, ${nombre}` : base;
 }
 
 /** Lo más útil para el rol, con datos reales del backend. */
 export function resumenParaRol(user: Sesion, eventos: TrafficEvent[], cargado: boolean): string {
-  if (!cargado) return 'Consultando la actividad del punto de control…';
+  if (!cargado) return 'Consultando actividad del punto de control…';
   if (puede.revisar(user.rol)) {
     const n = eventos.filter((e) => e.state === 'Pendiente').length;
-    if (n === 0) return 'No hay eventos esperando dictamen. Todo al día.';
-    return n === 1 ? 'Tienes 1 evento esperando tu dictamen.' : `Tienes ${n} eventos esperando tu dictamen.`;
+    if (n === 0) return 'Sin eventos pendientes de revisión.';
+    return n === 1 ? '1 evento pendiente de revisión.' : `${n} eventos pendientes de revisión.`;
   }
   const hoy = fechaISO(new Date());
   const n = eventos.filter((e) => e.date === hoy).length;
-  if (n === 0) return 'Hoy todavía no se han registrado eventos.';
-  return n === 1 ? 'Hoy se registró 1 evento.' : `Hoy se registraron ${n} eventos.`;
+  if (n === 0) return 'Sin eventos registrados hoy.';
+  return n === 1 ? '1 evento registrado hoy.' : `${n} eventos registrados hoy.`;
 }

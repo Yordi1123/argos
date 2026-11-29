@@ -14,63 +14,63 @@ const STEPS = [
   {
     icon: 'speedometer',
     title: 'Medición por barreras',
-    desc: 'Dos barreras láser conectadas a un ESP32 registran el instante de cruce con precisión de microsegundos. La velocidad sale de la distancia calibrada de la sesión.',
+    desc: 'Dos barreras láser sincronizadas con precisión de microsegundos determinan la velocidad a partir de la distancia calibrada del tramo.',
   },
   {
     icon: 'camera',
-    title: 'Evidencia primero',
-    desc: 'La cámara captura el vehículo y la foto se guarda en disco antes de registrar el evento. Su huella SHA-256 queda asociada desde el primer momento.',
+    title: 'Evidencia verificable',
+    desc: 'La fotografía del vehículo se almacena y asocia a su huella criptográfica SHA-256 antes del registro del evento.',
   },
   {
     icon: 'cpu',
-    title: 'Análisis de placa',
-    desc: 'El módulo de visión propone una placa candidata con su nivel de confianza. Si falla tres veces, el evento pasa a revisión como incierto.',
+    title: 'Reconocimiento de placa',
+    desc: 'El módulo de visión propone una lectura candidata y su nivel de confianza para priorizar la atención.',
   },
   {
     icon: 'shield',
-    title: 'Revisión humana',
-    desc: 'Un revisor autorizado examina la evidencia y confirma, corrige o descarta. Ningún evento se da por válido sin una persona.',
+    title: 'Dictamen humano',
+    desc: 'Un revisor autorizado evalúa la evidencia y confirma, corrige o descarta el registro.',
   },
 ];
 
 const DECISIONS = [
   {
-    tag: 'D1 · En campo',
-    title: 'Filtro de medición',
-    desc: 'El agente de captura solo envía mediciones que superan el límite más la incertidumbre. El servidor vuelve a calcular la velocidad y rechaza las que no alcanzan el umbral.',
+    tag: 'D1 · Punto de control',
+    title: 'Validación de umbral',
+    desc: 'Solo se registran mediciones que superan el límite establecido más el margen de incertidumbre calibrado para la jornada.',
   },
   {
-    tag: 'D2 · En servidor',
-    title: 'Prioridad de revisión',
-    desc: 'Combina la confianza de la placa (60 %) y el margen sobre el límite (40 %), y reduce el puntaje a la mitad si la placa no tiene un formato válido. Solo ordena la cola: no decide.',
+    tag: 'D2 · Priorización',
+    title: 'Ordenamiento de cola',
+    desc: 'Prioriza la atención combinando confianza de lectura y exceso sobre el límite, sin emitir dictamen automático.',
   },
   {
     tag: 'Decisión final',
-    title: 'Siempre una persona',
-    desc: 'Solo los usuarios con rol de revisor o administrador pueden confirmar o descartar. Cada dictamen queda firmado con su autor en la auditoría.',
+    title: 'Validación humana',
+    desc: 'Únicamente personal con rol de revisor o administrador puede confirmar o descartar eventos. Cada acción queda firmada en auditoría.',
     highlight: true,
   },
 ];
 
 const GUARANTEES = [
-  { icon: 'camera', title: 'La evidencia existe antes del análisis', desc: 'El servidor verifica que el archivo esté en disco antes de aceptar el evento.' },
-  { icon: 'hash', title: 'La evidencia no fue alterada', desc: 'Se calcula SHA-256 al registrar y otra vez cada vez que se muestra. Si no coincide, no se entrega.' },
-  { icon: 'check', title: 'Sin eventos duplicados', desc: 'El agente asigna el identificador: reenviar un evento devuelve el existente.' },
-  { icon: 'signal', title: 'Nada se pierde sin conexión', desc: 'Si el servidor no responde, el agente conserva el evento y lo reenvía después.' },
-  { icon: 'events', title: 'Historial inalterable', desc: 'La tabla de auditoría bloquea cualquier modificación o borrado a nivel de base de datos.' },
-  { icon: 'shield', title: 'Transiciones controladas', desc: 'Una máquina de estados impide saltos inválidos; los estados finales no cambian.' },
+  { icon: 'camera', title: 'Evidencia previa al registro', desc: 'El servidor comprueba la existencia física del archivo antes de admitir cada evento.' },
+  { icon: 'hash', title: 'Integridad criptográfica', desc: 'Verificación SHA-256 tanto en el registro inicial como en cada consulta posterior.' },
+  { icon: 'check', title: 'Idempotencia de envío', desc: 'Identificadores únicos por evento que impiden duplicados ante reintentos de red.' },
+  { icon: 'signal', title: 'Continuidad operativa', desc: 'Respaldo local en el punto de control para sincronización diferida ante cortes de enlace.' },
+  { icon: 'events', title: 'Auditoría inmutable', desc: 'Restricción a nivel de base de datos que impide modificar o eliminar el historial de acciones.' },
+  { icon: 'shield', title: 'Control de estados', desc: 'Máquina de estados estricta con cierre definitivo tras la emisión del dictamen.' },
 ];
 
 const STACK = [
-  { name: 'ESP32', role: 'Barreras láser' },
+  { name: 'ESP32', role: 'Sincronización óptica' },
   { name: 'Cámara IP', role: 'Captura RTSP' },
-  { name: 'FastAPI', role: 'API y reglas' },
+  { name: 'YOLOv11s + OCR', role: 'Reconocimiento LPR' },
+  { name: 'FastAPI', role: 'API y control de estados' },
   { name: 'PostgreSQL 16', role: 'Datos y auditoría' },
-  { name: 'React + TypeScript', role: 'Panel de revisión' },
-  { name: 'Docker Compose', role: 'Despliegue local' },
+  { name: 'React + TypeScript', role: 'Panel operativo' },
 ];
 
-const FLOW = ['EVIDENCIA_GUARDADA', 'EN_COLA', 'ANALIZADO', 'EN_REVISION', 'CONFIRMADO · DESCARTADO'];
+const FLOW = ['Captura', 'En cola', 'Análisis LPR', 'Revisión', 'Dictamen'];
 
 /** Video del punto de control. Sin video (error de carga) se muestra la ilustración animada. */
 function VideoPuntoControl() {
@@ -141,14 +141,14 @@ export function Landing({ onEnter }: { onEnter: () => void }) {
         {/* ---------------- Hero ---------------- */}
         <section className="lp-hero lp-wrap">
           <div className="lp-hero-copy">
-            <span className="lp-chip"><span className="live-dot-pulse" /> Prototipo experimental · UNS 2026-II</span>
+            <span className="lp-chip"><span className="live-dot-pulse" /> Monitoreo y Control Vial · Nuevo Chimbote</span>
             <h1>
               Una mirada precisa.<br />
               <span className="lp-grad">Una decisión siempre humana.</span>
             </h1>
             <p className="lp-lead">
-              ARGOS detecta posibles excesos de velocidad con barreras láser, guarda evidencia fotográfica
-              verificable y propone una placa candidata para que una persona autorizada tome la decisión final.
+              ARGOS detecta excesos de velocidad mediante barreras ópticas, resguarda evidencia fotográfica
+              verificable y asiste la lectura de placas para la validación final por personal autorizado.
             </p>
             <div className="lp-hero-ctas">
               <button className="primary-glass-btn lp-btn-lg" onClick={onEnter}>
@@ -159,9 +159,9 @@ export function Landing({ onEnter }: { onEnter: () => void }) {
               </button>
             </div>
             <ul className="lp-hero-points">
-              <li><Icon name="check" /> Evidencia con huella SHA-256</li>
-              <li><Icon name="check" /> Auditoría que no se puede reescribir</li>
-              <li><Icon name="check" /> Funciona en una laptop de campo</li>
+              <li><Icon name="check" /> Evidencia verificada con SHA-256</li>
+              <li><Icon name="check" /> Registro de auditoría inalterable</li>
+              <li><Icon name="check" /> Operación autónoma en punto de control</li>
             </ul>
           </div>
 
@@ -169,7 +169,7 @@ export function Landing({ onEnter }: { onEnter: () => void }) {
             <Glass className="lp-hero-frame">
               <div className="lp-frame-bar">
                 <span className="lp-dots"><i /><i /><i /></span>
-                <span>Vista ilustrativa · punto de control</span>
+                <span>Vista ilustrativa · Punto de control</span>
               </div>
               <div className="lp-frame-img">
                 <VideoPuntoControl />
@@ -241,7 +241,7 @@ export function Landing({ onEnter }: { onEnter: () => void }) {
 
         {/* ---------------- Garantías ---------------- */}
         <section id="garantias" className="lp-section lp-wrap">
-          <SectionHead eyebrow="Trazabilidad" title="Garantías integradas en el diseño" sub="No dependen de la buena voluntad del operador: las aplica el sistema." />
+          <SectionHead eyebrow="Trazabilidad" title="Garantías integradas en el diseño" sub="Controles de integridad y trazabilidad aplicados de forma automática." />
           <div className="lp-guarantees">
             {GUARANTEES.map((g) => (
               <Glass key={g.title} className="lp-guarantee">
@@ -259,11 +259,11 @@ export function Landing({ onEnter }: { onEnter: () => void }) {
         <section id="tecnologia" className="lp-section lp-wrap">
           <div className="lp-tech">
             <div>
-              <SectionHead eyebrow="Tecnología" title="Arquitectura local y abierta" sub="Todo corre en una laptop de campo. El agente de captura trabaja fuera de Docker para acceder al puerto USB del ESP32 y a la cámara con baja latencia." left />
+              <SectionHead eyebrow="Tecnología" title="Arquitectura local y autónoma" sub="Procesamiento local en el punto de control con captura directa de baja latencia e independencia de servicios en la nube." left />
               <div className="lp-privacy">
                 <Icon name="shield" />
                 <p>
-                  Las evidencias permanecen en el equipo de campo y el servidor las monta en solo lectura.
+                  Las evidencias permanecen bajo custodia local en modo de solo lectura.
                   El tratamiento de datos personales se rige por la <b>Ley N.° 29733</b>.
                 </p>
               </div>
@@ -283,8 +283,8 @@ export function Landing({ onEnter }: { onEnter: () => void }) {
         <section className="lp-section lp-wrap">
           <Glass className="lp-cta">
             <div>
-              <h2>¿Eres parte del equipo de revisión?</h2>
-              <p>Ingresa al panel para revisar la cola de eventos priorizada y emitir dictámenes.</p>
+              <h2>Acceso al panel operativo</h2>
+              <p>Ingrese con su cuenta autorizada para consultar evidencias, atender la cola priorizada y registrar dictámenes.</p>
             </div>
             <button className="primary-glass-btn lp-btn-lg" onClick={onEnter}>
               Ingresar al panel <Icon name="arrow" />
@@ -298,7 +298,7 @@ export function Landing({ onEnter }: { onEnter: () => void }) {
           <span className="brand-badge-icon"><img src="/argos-symbol.png" alt="" className="brand-logo-img" /></span>
           <div>
             <b>ARGOS</b>
-            <small>Sistema de detección de exceso de velocidad</small>
+            <small>Sistema de detección y revisión vial</small>
           </div>
         </div>
         <div className="lp-footer-links">
@@ -307,7 +307,7 @@ export function Landing({ onEnter }: { onEnter: () => void }) {
           ))}
         </div>
         <small className="lp-footer-note">
-          Versión {__APP_VERSION__} · Prototipo académico · Ingeniería de Software II · Universidad Nacional del Santa · Nuevo Chimbote, 2026
+          ARGOS v{__APP_VERSION__} · Universidad Nacional del Santa · Nuevo Chimbote, 2026
         </small>
       </footer>
     </div>

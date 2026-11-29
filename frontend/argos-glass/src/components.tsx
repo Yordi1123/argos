@@ -31,6 +31,8 @@ const iconPaths: Record<string, string> = {
   cpu: 'M4 4h16v16H4zm5-4v4m6-4v4m-6 16v4m6-4v4M0 9h4m-4 6h4m16-6h4m-4 6h4',
   signal: 'M2 20h2m4-4v4m6-8v8m6-12v12',
   camera: 'M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2zM12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
+  clock: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zm0-14v4l3 2',
+  lock: 'M5 11h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2zm3 0V7a4 4 0 0 1 8 0v4',
   sparkle: 'M12 2l2.4 7.2L22 12l-7.6 2.8L12 22l-2.4-7.2L2 12l7.6-2.8z',
   printer: 'M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2m-12 0v4h12v-4',
 };
@@ -116,7 +118,7 @@ export function PlateTag({ plate, big = false }: { plate: string; big?: boolean 
           <span className="peru-flag" aria-hidden />
           <span className="peru-tag">PERÚ</span>
         </div>
-        <span className="hologram-chip" title="Sello holográfico de seguridad MTC" />
+        <span className="hologram-chip" aria-hidden />
       </div>
       <div className="plate-num">{plate}</div>
     </div>
@@ -417,7 +419,7 @@ export function EventTable({
             {full && <th><div className="th-cell">Límite</div></th>}
             {full && <th><div className="th-cell">Exceso</div></th>}
             <th><div className="th-cell"><Icon name="camera" /> Placa Registrada</div></th>
-            <th><div className="th-cell"><Icon name="sparkle" /> Confianza AI</div></th>
+            <th><div className="th-cell"><Icon name="sparkle" /> Confianza</div></th>
             {full && <th><div className="th-cell"><Icon name="cpu" /> Inferencia</div></th>}
             <th><div className="th-cell"><Icon name="shield" /> Dictamen</div></th>
             <th style={{ textAlign: 'right' }}><div className="th-cell justify-end">Acción</div></th>
@@ -429,7 +431,7 @@ export function EventTable({
               <td colSpan={10} className="empty-cell">
                 <div className="empty-state-box">
                   <span className="empty-icon"><Icon name="search" /></span>
-                  <p>No se encontraron infracciones con los filtros seleccionados.</p>
+                  <p>No se encontraron eventos con los filtros seleccionados.</p>
                 </div>
               </td>
             </tr>

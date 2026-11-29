@@ -35,6 +35,7 @@ Secciones por versión: **Agregado**, **Cambiado**, **Obsoleto**, **Eliminado**,
 - Inicio de sesión con Google preparado como implementación futura: el panel muestra el botón como "Próximamente" mientras no haya `GOOGLE_CLIENT_ID`.
 
 ### Cambiado
+- Interfaz (Landing, Acceso y Panel): depuración editorial hacia un tono institucional y sobrio en trato formal; se eliminaron referencias de plantilla (*"Glassmorphism Dashboard V5"*), textos sobre-explicativos de arquitectura interna, jerga de base de datos en vistas de usuario, calificativos grandilocuentes (*"Arbitraje Pericial"*, *"Expediente Forense"*, *"dictamen homologado"*) y emojis en controles del sistema.
 - **Rompe la API:** `POST /api/eventos/{id}/revision` ya no acepta `revisor_id`; el revisor es quien tiene la sesión abierta.
 - **Rompe la API:** se elimina el encabezado `X-Actor`; el agente y el módulo de visión deben enviar `X-Api-Key`.
 - **Rompe la API:** `POST /api/sesiones` ya no acepta `operador_id`; se toma de la sesión.

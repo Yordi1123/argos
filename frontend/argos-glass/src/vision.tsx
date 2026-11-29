@@ -122,7 +122,7 @@ export function PanelVision({ toast }: { toast: (t: string) => void }) {
   const procesarArchivo = async (archivo: File | undefined) => {
     if (!archivo) return;
     if (!archivo.type.startsWith('image/')) {
-      toast('Selecciona una imagen JPG, PNG o WebP');
+      toast('Seleccione una imagen en formato JPG, PNG o WebP');
       return;
     }
     setAnalizando(true);
@@ -135,7 +135,7 @@ export function PanelVision({ toast }: { toast: (t: string) => void }) {
       setResultado(r);
       setIntento((k) => k + 1);
       if (!r.detectada) {
-        toast(r.error ?? 'YOLOv11s no detectó ninguna placa en la imagen');
+        toast(r.error ?? 'No se detectó ninguna placa en la imagen');
       }
     } catch (err) {
       toast((err as Error).message);
@@ -158,20 +158,20 @@ export function PanelVision({ toast }: { toast: (t: string) => void }) {
     <Glass className="vis-panel">
       <div className="card-top-row">
         <div>
-          <h2>Prueba con una fotografía · YOLOv11s + OCR</h2>
+          <h2>Inspección de Imagen</h2>
           <small className="muted">
-            Procesa automáticamente la cola de evidencias y permite verificar el modelo con fotografías de vehículos.
+            Evaluación puntual de detección y lectura OCR en memoria.
           </small>
         </div>
         <span className={`badge-pill ${activo ? 'valid' : 'discard'}`}>
           <span className="b-dot" />
-          {estado == null ? 'Consultando…' : activo ? 'YOLOv11s Activo' : 'Servicio desconectado'}
+          {estado == null ? 'Consultando…' : activo ? 'Servicio activo' : 'Servicio desconectado'}
         </span>
       </div>
 
       <div className="vis-status-strip">
         <div className="vis-metric">
-          <small>Modelo Cargado</small>
+          <small>Modelo</small>
           <b>{estado?.modelo_version ?? 'yolov11s-pe+ocr'}</b>
         </div>
         <div className="vis-metric">
@@ -179,12 +179,12 @@ export function PanelVision({ toast }: { toast: (t: string) => void }) {
           <b>{estado?.imgsz ? `${estado.imgsz}×${estado.imgsz} px · ${(estado.dispositivo ?? 'cpu').toUpperCase()}` : '—'}</b>
         </div>
         <div className="vis-metric">
-          <small>Cola Pendiente (EN_COLA)</small>
-          <b>{estado ? `${estado.cola_pendiente} evento(s)` : '—'}</b>
+          <small>En cola</small>
+          <b>{estado ? (estado.cola_pendiente === 1 ? '1 evento' : `${estado.cola_pendiente} eventos`) : '—'}</b>
         </div>
         <div className="vis-metric">
-          <small>Analizados desde el arranque</small>
-          <b>{estado ? `${estado.procesados} evento(s)` : '—'}</b>
+          <small>Procesados en sesión</small>
+          <b>{estado ? (estado.procesados === 1 ? '1 evento' : `${estado.procesados} eventos`) : '—'}</b>
         </div>
       </div>
 
@@ -210,15 +210,15 @@ export function PanelVision({ toast }: { toast: (t: string) => void }) {
               }}
             >
               <Icon name="camera" />
-              <p>Prueba interactiva de detección de placa</p>
-              <small>Arrastra la fotografía de un vehículo aquí o selecciónala desde tu equipo (JPG, PNG, WebP)</small>
+              <p>Arrastre una imagen o selecciónela desde su equipo</p>
+              <small>Formatos admitidos: JPG, PNG, WebP</small>
               <button
                 type="button"
                 className="primary-glass-btn"
                 disabled={analizando}
                 onClick={() => inputRef.current?.click()}
               >
-                {analizando ? 'Ejecutando YOLOv11s…' : 'Seleccionar imagen'}
+                {analizando ? 'Procesando…' : 'Seleccionar imagen'}
               </button>
             </div>
           ) : (
@@ -231,7 +231,7 @@ export function PanelVision({ toast }: { toast: (t: string) => void }) {
                       <span className="vis-escaneo-linea" />
                     </div>
                   )}
-                  {analizando && <div className="vis-escaneo-estado" role="status"><span className="vis-giro" /> Analizando con YOLOv11s + OCR…</div>}
+                  {analizando && <div className="vis-escaneo-estado" role="status"><span className="vis-giro" /> Analizando imagen…</div>}
                   {caja && caja.ancho_img > 0 && caja.alto_img > 0 && (
                     <div
                       key={intento}
@@ -257,7 +257,7 @@ export function PanelVision({ toast }: { toast: (t: string) => void }) {
                   disabled={analizando}
                   onClick={() => inputRef.current?.click()}
                 >
-                  {analizando ? 'Analizando…' : 'Probar otra imagen'}
+                  {analizando ? 'Analizando…' : 'Analizar otra imagen'}
                 </button>
                 <button type="button" className="glass-btn" disabled={analizando} onClick={limpiar}>
                   Limpiar
@@ -282,11 +282,11 @@ export function PanelVision({ toast }: { toast: (t: string) => void }) {
             </div>
           ) : !resultado ? (
             <div className="empty-cell">
-              Carga una fotografía para visualizar el recuadro detectado por YOLOv11s, el recorte de la placa y la lectura OCR.
+              Seleccione una imagen para ejecutar el reconocimiento.
             </div>
           ) : !resultado.detectada ? (
             <div className="glass-notice vis-revela" key={intento}>
-              <b>Sin detección:</b> {resultado.error ?? 'No se encontró ninguna placa en la fotografía con el umbral actual.'}
+              <b>Sin detección:</b> {resultado.error ?? 'No se encontró ninguna placa con el umbral configurado.'}
             </div>
           ) : (
             <div key={intento}>
@@ -296,17 +296,17 @@ export function PanelVision({ toast }: { toast: (t: string) => void }) {
 
               {resultado.recorte_base64 && (
                 <div className="vis-revela" style={{ marginBottom: 14, '--i': 1 } as React.CSSProperties}>
-                  <small className="muted">RECORTE EXTRAÍDO POR YOLOV11S</small>
+                  <small className="muted">RECORTE DE PLACA</small>
                   <img src={resultado.recorte_base64} alt="Recorte de placa detectada" className="vis-crop-img" />
                 </div>
               )}
 
               <div className="statlist">
-                <Medidor orden={2} etiqueta="Confianza YOLOv11s (Caja)" valor={resultado.confianza_deteccion} />
-                <Medidor orden={3} etiqueta="Confianza OCR (Texto)" valor={resultado.confianza_ocr} vacio="Ilegible" />
-                <Medidor orden={4} etiqueta="Confianza Combinada" valor={resultado.confianza} />
+                <Medidor orden={2} etiqueta="Detección de placa" valor={resultado.confianza_deteccion} />
+                <Medidor orden={3} etiqueta="Lectura OCR" valor={resultado.confianza_ocr} vacio="Ilegible" />
+                <Medidor orden={4} etiqueta="Confianza combinada" valor={resultado.confianza} />
                 <div className="vis-revela" style={{ '--i': 5 } as React.CSSProperties}>
-                  <small>Lectura OCR Cruda</small>
+                  <small>Texto leído</small>
                   <b>{resultado.texto_ocr ?? '—'}</b>
                 </div>
               </div>
@@ -314,7 +314,7 @@ export function PanelVision({ toast }: { toast: (t: string) => void }) {
           )}
 
           <p className="vis-privacy-note">
-            Verificación en memoria RAM: las fotografías subidas aquí no se guardan en disco ni alteran las evidencias registradas (Ley N.° 29733).
+            Procesamiento en memoria sin almacenamiento en disco · Ley N.° 29733.
           </p>
         </div>
       </div>

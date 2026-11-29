@@ -65,7 +65,7 @@ export function Login({ onSesion, onBack, aviso }: { onSesion: (s: Sesion) => vo
     } catch (e) {
       const err = e as Error & { status?: number };
       setError(err.status === undefined || err.status >= 500
-        ? 'No se pudo contactar con el servidor ARGOS. Revisa que el sistema esté en marcha.'
+        ? 'No fue posible conectar con el servidor. Intente nuevamente.'
         : err.message);
       setClave('');
       setEnviando(false);
@@ -96,26 +96,26 @@ export function Login({ onSesion, onBack, aviso }: { onSesion: (s: Sesion) => vo
         </div>
         <h1>Una mirada precisa.<br />Una ciudad más segura.</h1>
         <p className="muted" style={{ maxWidth: 460 }}>
-          La visión artificial propone; una persona decide. Cada dictamen queda firmado y auditado a tu nombre.
+          La visión artificial asiste la detección; la decisión final corresponde siempre a un revisor autorizado.
         </p>
 
         <ul className="lg-garantias">
           <li><span className="lg-garantia-ico"><Icon name="shield" /></span>
-            <div><b>Evidencia íntegra</b><small>Cada foto se verifica con SHA-256 antes de mostrarse.</small></div></li>
+            <div><b>Evidencia íntegra</b><small>Verificación criptográfica SHA-256 en cada consulta.</small></div></li>
           <li><span className="lg-garantia-ico"><Icon name="users" /></span>
-            <div><b>Decisión humana</b><small>Solo un revisor autorizado confirma o descarta un evento.</small></div></li>
+            <div><b>Decisión humana</b><small>Validación exclusiva por personal autorizado.</small></div></li>
           <li><span className="lg-garantia-ico"><Icon name="hash" /></span>
-            <div><b>Trazabilidad completa</b><small>Ingresos, dictámenes y cambios quedan en una auditoría inalterable.</small></div></li>
+            <div><b>Trazabilidad completa</b><small>Registro inalterable de accesos y dictámenes.</small></div></li>
         </ul>
       </div>
 
       <Glass className="v5-login-card">
         <div className="login-card-header">
           <span className="card-security-pill">
-            <span className="live-dot-pulse green" /> Acceso restringido · personal autorizado
+            <span className="live-dot-pulse green" /> Acceso restringido · Personal autorizado
           </span>
           <h1 className="login-card-title">Iniciar sesión</h1>
-          <p className="login-card-sub">Usa la cuenta que te asignó el administrador de ARGOS.</p>
+          <p className="login-card-sub">Ingrese con su cuenta institucional autorizada.</p>
         </div>
 
         {aviso && !error && <div className="lg-alerta info" role="status">{aviso}</div>}
@@ -128,7 +128,7 @@ export function Login({ onSesion, onBack, aviso }: { onSesion: (s: Sesion) => vo
               <span className="lg-campo-ico" aria-hidden>@</span>
               <input
                 id="lg-email" className="login-glass-input" type="email" required autoFocus
-                autoComplete="username" placeholder="nombre@gmail.com" maxLength={254}
+                autoComplete="username" placeholder="usuario@institucion.pe" maxLength={254}
                 value={email} onChange={(e) => setEmail(e.target.value)}
               />
             </div>
@@ -142,7 +142,7 @@ export function Login({ onSesion, onBack, aviso }: { onSesion: (s: Sesion) => vo
               </span>
               <input
                 id="lg-clave" className="login-glass-input" type={ver ? 'text' : 'password'} required
-                autoComplete="current-password" placeholder="Tu contraseña" maxLength={256}
+                autoComplete="current-password" placeholder="Contraseña" maxLength={256}
                 value={clave} onChange={(e) => setClave(e.target.value)}
                 onKeyUp={detectarMayus} onKeyDown={detectarMayus}
               />
@@ -176,12 +176,12 @@ export function Login({ onSesion, onBack, aviso }: { onSesion: (s: Sesion) => vo
         )}
 
         <p className="lg-ayuda">
-          ¿Olvidaste tu contraseña o se bloqueó tu cuenta? Pide a un administrador que la restablezca.
+          ¿Problemas de acceso? Solicite el restablecimiento al administrador.
         </p>
 
         <div className="login-footer-info">
-          <span className="security-icon-dot">🛡️</span>
-          <span>Conexión local · Sesión de una jornada · v{__APP_VERSION__}</span>
+          <span className="security-icon-dot"><Icon name="shield" /></span>
+          <span>Acceso auditado · v{__APP_VERSION__}</span>
         </div>
       </Glass>
     </div>

@@ -6,9 +6,9 @@ import './usuarios.css';
 const ROLES: Rol[] = ['REVISOR', 'OPERADOR', 'ADMINISTRADOR'];
 
 const MATRIZ: [Rol, string, string][] = [
-  ['REVISOR', 'Examina la evidencia y emite el dictamen final de cada evento', 'Revisión y dictamen'],
-  ['OPERADOR', 'Abre y cierra jornadas de captura; consulta eventos sin decidir', 'Monitoreo (lectura)'],
-  ['ADMINISTRADOR', 'Autoriza cuentas, asigna roles y también puede revisar', 'Control total'],
+  ['REVISOR', 'Evalúa la evidencia y registra el dictamen final de cada evento', 'Revisión y dictamen'],
+  ['OPERADOR', 'Gestiona sesiones de captura y consulta eventos en modo lectura', 'Monitoreo (lectura)'],
+  ['ADMINISTRADOR', 'Gestiona cuentas, roles y permisos, con facultad de revisión', 'Control total'],
 ];
 
 const fecha = (iso: string | null) =>
@@ -24,16 +24,16 @@ function ClaveTemporal({ u, onCerrar }: { u: UsuarioConClave; onCerrar: () => vo
     <div className="v5-modal-backdrop">
       <div className="v5-modal usr-clave-modal" role="dialog" aria-labelledby="usr-clave-titulo">
         <span className="card-security-pill"><span className="live-dot-pulse green" /> Credencial generada</span>
-        <h2 id="usr-clave-titulo">Contraseña temporal de {u.nombre}</h2>
-        <p className="muted">Entrégala en persona. <b>No se volverá a mostrar</b>: si se pierde, restablécela otra vez.</p>
+        <h2 id="usr-clave-titulo">Contraseña temporal · {u.nombre}</h2>
+        <p className="muted">Credencial de un solo uso. <b>No volverá a mostrarse</b> al cerrar esta ventana.</p>
         <dl className="usr-credencial">
           <dt>Correo</dt><dd>{u.email}</dd>
           <dt>Contraseña temporal</dt><dd className="usr-clave">{u.contrasena_temporal}</dd>
         </dl>
-        <p className="muted usr-note">Al ingresar, ARGOS le pedirá crear su propia contraseña.</p>
+        <p className="muted usr-note">Se solicitará el cambio de contraseña en el primer inicio de sesión.</p>
         <div className="usr-modal-acciones">
           <button className="glass-btn" onClick={copiar}>{copiada ? '✓ Copiada' : 'Copiar contraseña'}</button>
-          <button className="primary-glass-btn" onClick={onCerrar}>Ya la entregué</button>
+          <button className="primary-glass-btn" onClick={onCerrar}>Confirmar y cerrar</button>
         </div>
       </div>
     </div>
@@ -131,26 +131,26 @@ export function Users({ yo, toast, onMiNombre }: {
     <>
       <Heading
         title="Administración de Accesos"
-        sub="Solo las cuentas creadas aquí pueden entrar al panel. Cada dictamen queda firmado por quien lo emite."
+        sub="Gestión de cuentas autorizadas, roles operativos y credenciales de acceso."
         actions={<span className="tag-pill">{activos} cuenta{activos === 1 ? '' : 's'} activa{activos === 1 ? '' : 's'}</span>}
       />
 
       <div className="v5-analytics-grid equal">
         <Glass>
-          <h2>Crear una cuenta</h2>
-          <small className="muted">ARGOS genera una contraseña temporal que la persona cambiará en su primer ingreso.</small>
+          <h2>Registrar cuenta</h2>
+          <small className="muted">Se generará una contraseña temporal de cambio obligatorio en el primer ingreso.</small>
           <form className="usr-form" onSubmit={autorizar}>
             <label>
-              <span>Correo</span>
+              <span>Correo electrónico</span>
               <input
-                type="email" required placeholder="nombre@gmail.com" autoComplete="off"
+                type="email" required placeholder="usuario@institucion.pe" autoComplete="off"
                 value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })}
               />
             </label>
             <label>
-              <span>Nombre y apellido</span>
+              <span>Nombre completo</span>
               <input
-                type="text" required maxLength={120} placeholder="Como aparecerá en los dictámenes"
+                type="text" required maxLength={120} placeholder="Nombre para registro en auditoría"
                 value={form.nombre} onChange={(e) => setForm({ ...form, nombre: e.target.value })}
               />
             </label>
@@ -161,7 +161,7 @@ export function Users({ yo, toast, onMiNombre }: {
               </select>
             </label>
             <button className="primary-glass-btn" type="submit" disabled={enviando}>
-              <Icon name="check" /> {enviando ? 'Creando…' : 'Crear cuenta'}
+              <Icon name="check" /> {enviando ? 'Registrando…' : 'Registrar cuenta'}
             </button>
           </form>
         </Glass>
@@ -183,9 +183,7 @@ export function Users({ yo, toast, onMiNombre }: {
             </table>
           </div>
           <p className="muted usr-note">
-            Cambiar el rol, desactivar una cuenta o restablecer su contraseña cierra sus sesiones al instante.
-            Tras 5 intentos fallidos la cuenta se bloquea 15 min; restablecer la contraseña la desbloquea.
-            Las cuentas no se eliminan: sus dictámenes deben seguir atribuidos a ellas.
+            Los cambios de rol, estado o contraseña cierran las sesiones activas de inmediato. Bloqueo automático de 15 min tras 5 intentos fallidos.
           </p>
         </Glass>
       </div>
@@ -221,7 +219,7 @@ export function Users({ yo, toast, onMiNombre }: {
                       ) : (
                         <>
                           <b>{u.nombre.includes('@') ? <span className="muted">Sin nombre</span> : u.nombre}</b>
-                          {soyYo && <span className="tag-pill usr-tu">Tú</span>}
+                          {soyYo && <span className="tag-pill usr-tu">Actual</span>}
                           <button
                             className="usr-editar" title="Editar nombre" aria-label={`Editar nombre de ${u.email}`}
                             onClick={() => setEditando({ id: u.id, nombre: u.nombre.includes('@') ? '' : u.nombre })}
