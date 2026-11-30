@@ -1,4 +1,5 @@
 import hashlib
+import json
 import re
 from pathlib import Path
 from uuid import UUID
@@ -16,7 +17,8 @@ router = APIRouter(prefix="/api", tags=["eventos"])
 
 VELOCIDAD_MIN, VELOCIDAD_MAX = 5.0, 200.0
 MAX_INTENTOS_ANALISIS = 3
-FORMATO_PLACA = re.compile(r"^[A-Z0-9]{3}-?\d{3}$")  # ABC-123, A1B-234
+FORMATO_PLACA = re.compile(r"^[A-Z0-9]{3}-?\d{3}$")          # SIIV estándar: ABC-123, A1B-234
+FORMATO_PLACA_REVISION = re.compile(r"^[A-Z0-9]{3}-[A-Z0-9]{3}$")
 RAIZ_EVIDENCIAS = Path(config.evidencias_dir).resolve()
 
 
@@ -106,20 +108,47 @@ def registrar_evento(datos: EventoNuevo, response: Response,
     return EventoCreado(id=eid, velocidad_kmh=velocidad, estado=estado)
 
 
-# ---------------------------------------------------------------- análisis (visión)
+# ---------------------------------------------------------------- análisis (agente de visión)
 
 @router.get("/cola")
 def siguiente_en_cola(limite: int = Query(5, ge=1, le=50),
                       _: Actor = Depends(requiere(VISION, tipo="servicio"))):
-    with pool.connection() as conn:
+    with transaccion() as conn:
         return conn.execute(
-            """SELECT e.id, e.velocidad_kmh, ev.id AS evidencia_id, ev.ruta
-               FROM eventos e
-               JOIN LATERAL (SELECT id, ruta FROM evidencias
-                             WHERE evento_id = e.id AND tipo = 'FOTO'
-                             ORDER BY id LIMIT 1) ev ON TRUE
-               WHERE e.estado = 'EN_COLA'
-               ORDER BY e.creado_en LIMIT %s""",
+            """WITH reclamados AS (
+                   SELECT e.id
+                   FROM eventos e
+                   WHERE e.estado = 'EN_COLA'
+                     AND (e.reservado_hasta IS NULL OR e.reservado_hasta < now())
+                     AND EXISTS (SELECT 1 FROM evidencias ev WHERE ev.evento_id = e.id AND ev.tipo = 'FOTO')
+                   ORDER BY e.creado_en
+                   LIMIT %s
+                   FOR UPDATE OF e SKIP LOCKED
+               ),
+               actualizados AS (
+                   UPDATE eventos e
+                   SET reservado_hasta = now() + interval '60 seconds'
+                   FROM reclamados r
+                   WHERE e.id = r.id
+                   RETURNING e.id, e.sesion_id, e.velocidad_kmh, e.creado_en
+               )
+               SELECT a.id, a.sesion_id, a.velocidad_kmh,
+                      ev.id AS evidencia_id, ev.ruta,
+                      ARRAY(SELECT ruta FROM evidencias WHERE evento_id = a.id AND tipo = 'FOTO' ORDER BY id) AS rutas,
+                      COALESCE(ult.intento, 0) AS intentos_previos,
+                      ult.diagnostico AS ultimo_diagnostico
+               FROM actualizados a
+               JOIN LATERAL (
+                   SELECT id, ruta FROM evidencias
+                   WHERE evento_id = a.id AND tipo = 'FOTO'
+                   ORDER BY id LIMIT 1
+               ) ev ON TRUE
+               LEFT JOIN LATERAL (
+                   SELECT intento, diagnostico FROM analisis
+                   WHERE evento_id = a.id
+                   ORDER BY intento DESC LIMIT 1
+               ) ult ON TRUE
+               ORDER BY a.creado_en""",
             (limite,),
         ).fetchall()
 
@@ -145,9 +174,13 @@ def registrar_analisis(evento_id: UUID, datos: ResultadoAnalisis,
         ).fetchone()["n"]
 
         placa = datos.placa_candidata.strip().upper() if datos.placa_candidata else None
+        diagnostico = datos.diagnostico or ("ERROR_ANALISIS" if datos.error else "LECTURA_CONFIABLE")
+        escena_json = json.dumps(datos.escena or {}, default=str)
+        pasos_json = json.dumps([p.model_dump() for p in datos.pasos], default=str)
+
         puntaje = None
-        if not datos.error:
-            # D2 · utilidad: confianza de la placa + margen sobre el límite
+        if not datos.error and not datos.ambiguo:
+            # D2 · utilidad: confianza calibrada de la placa + margen sobre el límite
             limite, vel = float(evento["limite_kmh"]), float(evento["velocidad_kmh"])
             margen = max(0.0, min(1.0, (vel - limite) / limite))
             puntaje = 0.6 * (datos.confianza or 0) + 0.4 * margen
@@ -157,29 +190,39 @@ def registrar_analisis(evento_id: UUID, datos: ResultadoAnalisis,
 
         conn.execute(
             """INSERT INTO analisis (evento_id, intento, placa_candidata, confianza,
-                                     puntaje_utilidad, modelo_version, error)
-               VALUES (%s, %s, %s, %s, %s, %s, %s)""",
+                                     puntaje_utilidad, modelo_version, error, diagnostico, escena, pasos)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s::jsonb)""",
             (evento_id, intento, placa, datos.confianza, puntaje,
-             datos.modelo_version, datos.error),
+             datos.modelo_version, datos.error, diagnostico, escena_json, pasos_json),
         )
+        conn.execute("UPDATE eventos SET reservado_hasta = NULL WHERE id = %s", (evento_id,))
+
+        if datos.ambiguo:
+            motivo = datos.error or "Ambigüedad detectada en escena (múltiples placas)"
+            auditar(conn, evento_id, "ANALISIS_AMBIGUO", actor.etiqueta,
+                    detalle={"intento": intento, "diagnostico": diagnostico, "placa_candidata": placa})
+            conn.execute("UPDATE eventos SET motivo_incierto = %s WHERE id = %s", (motivo, evento_id))
+            cambiar_estado(conn, evento_id, "INCIERTO", actor.etiqueta, {"diagnostico": diagnostico})
+            return {"estado": "INCIERTO", "intento": intento, "diagnostico": diagnostico}
 
         if datos.error:
             auditar(conn, evento_id, "ANALISIS_FALLIDO", actor.etiqueta,
-                    detalle={"intento": intento, "error": datos.error})
-            if intento >= MAX_INTENTOS_ANALISIS:
+                    detalle={"intento": intento, "diagnostico": diagnostico, "error": datos.error})
+            if datos.irrecuperable or intento >= MAX_INTENTOS_ANALISIS:
+                motivo = datos.error if datos.irrecuperable else f"Análisis falló {intento} veces ({datos.error})"
                 conn.execute(
                     "UPDATE eventos SET motivo_incierto = %s WHERE id = %s",
-                    (f"Análisis falló {intento} veces", evento_id),
+                    (motivo, evento_id),
                 )
-                cambiar_estado(conn, evento_id, "INCIERTO", actor.etiqueta)
-                return {"estado": "INCIERTO", "intento": intento}
-            return {"estado": "EN_COLA", "intento": intento}
+                cambiar_estado(conn, evento_id, "INCIERTO", actor.etiqueta, {"diagnostico": diagnostico})
+                return {"estado": "INCIERTO", "intento": intento, "diagnostico": diagnostico}
+            return {"estado": "EN_COLA", "intento": intento, "diagnostico": diagnostico}
 
         cambiar_estado(conn, evento_id, "ANALIZADO", actor.etiqueta,
-                       {"placa": placa, "confianza": datos.confianza})
+                       {"placa": placa, "confianza": datos.confianza, "diagnostico": diagnostico})
         # La decisión final siempre es humana: D2 solo prioriza la revisión
         cambiar_estado(conn, evento_id, "EN_REVISION", actor.etiqueta, {"puntaje": puntaje})
-    return {"estado": "EN_REVISION", "intento": intento, "puntaje_utilidad": puntaje}
+    return {"estado": "EN_REVISION", "intento": intento, "puntaje_utilidad": puntaje, "diagnostico": diagnostico}
 
 
 # ---------------------------------------------------------------- revisión humana
@@ -198,6 +241,18 @@ def revisar_evento(evento_id: UUID, datos: RevisionNueva,
     placa = datos.placa_final.strip().upper() if datos.placa_final else None
     nuevo = DECISION_A_ESTADO[datos.decision]
     with transaccion() as conn:
+        if datos.decision == "CONFIRMAR":
+            if not placa:
+                sugerida = conn.execute(
+                    """SELECT placa_candidata FROM analisis
+                       WHERE evento_id = %s AND placa_candidata IS NOT NULL
+                       ORDER BY intento DESC LIMIT 1""",
+                    (evento_id,),
+                ).fetchone()
+                placa = sugerida["placa_candidata"] if sugerida else None
+            if not placa or not FORMATO_PLACA_REVISION.match(placa):
+                raise HTTPException(422, "Se requiere una placa válida (formato ABC-123) para confirmar el evento")
+
         # Primero la transición (404 si no existe, 409 si no está en revisión); luego el dictamen
         cambiar_estado(conn, evento_id, nuevo, revisor.etiqueta,
                        {"placa_final": placa, "comentario": datos.comentario})
@@ -223,14 +278,18 @@ def listar_eventos(
         return conn.execute(
             """SELECT e.id, e.sesion_id, e.velocidad_kmh, e.estado, e.motivo_incierto,
                       e.ocurrido_en, s.limite_kmh,
-                      a.placa_candidata, a.confianza, a.puntaje_utilidad, a.modelo_version,
+                      a.placa_candidata, rev.placa_final, a.confianza, a.puntaje_utilidad,
+                      a.modelo_version, a.diagnostico,
                       (SELECT id FROM evidencias WHERE evento_id = e.id AND tipo = 'FOTO'
                        ORDER BY id LIMIT 1) AS foto_id
                FROM eventos e
                JOIN sesiones s ON s.id = e.sesion_id
-               LEFT JOIN LATERAL (SELECT placa_candidata, confianza, puntaje_utilidad, modelo_version
-                                  FROM analisis WHERE evento_id = e.id AND error IS NULL
-                                  ORDER BY intento DESC LIMIT 1) a ON TRUE
+               LEFT JOIN LATERAL (SELECT placa_candidata, confianza, puntaje_utilidad, modelo_version, diagnostico
+                                  FROM analisis WHERE evento_id = e.id
+                                  ORDER BY (error IS NULL) DESC, intento DESC LIMIT 1) a ON TRUE
+               LEFT JOIN LATERAL (SELECT placa_final FROM revisiones
+                                  WHERE evento_id = e.id AND placa_final IS NOT NULL
+                                  ORDER BY id DESC LIMIT 1) rev ON TRUE
                WHERE (%(estado)s::estado_evento IS NULL OR e.estado = %(estado)s::estado_evento)
                  AND (%(sesion)s::int IS NULL OR e.sesion_id = %(sesion)s::int)
                ORDER BY a.puntaje_utilidad DESC NULLS LAST, e.ocurrido_en DESC

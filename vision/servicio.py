@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
-"""Servicio del módulo de visión ARGOS (YOLOv11s + OCR).
+"""Servicio del Agente Inteligente de Visión Vial ARGOS (YOLOv11s + OCR + Bucle Deliberativo).
 
 Funciones:
-  1. Consumidor de cola: consulta `GET /api/cola`, abre cada foto en solo lectura desde
-     `EVIDENCIAS_DIR`, ejecuta YOLOv11s + OCR y envía el resultado a `POST /api/eventos/{id}/analisis`
-     autenticándose con `X-Api-Key: $ARGOS_CLAVE_VISION` (rol `VALIDACION_IA`).
-  2. Servidor HTTP interno (`:8001`): expone `GET /salud` (healthcheck y telemetría del panel)
-     y `POST /detectar` (prueba interactiva en memoria desde el panel web sin escribir en disco).
+  1. Consumidor deliberativo de cola: reclama eventos en `GET /api/cola`, sincroniza su memoria de
+     largo plazo desde `GET /api/vision/memoria`, evalúa la escena y evidencias en solo lectura,
+     ejecuta herramientas perceptuales adaptativas y publica el resultado + traza en
+     `POST /api/eventos/{id}/analisis` autenticándose con `X-Api-Key: $ARGOS_CLAVE_VISION`.
+  2. Servidor HTTP interno (`:8001`): expone `GET /salud` (telemetría del agente y sus memorias)
+     y `POST /detectar` (inspección interactiva en memoria desde el panel web sin escribir en disco).
 
 Uso local:
-  python vision/servicio.py                        # servidor + consumidor continuo
+  python vision/servicio.py                        # servidor + agente consumidor continuo
   python vision/servicio.py --una-vez              # procesa la cola actual y termina
   python vision/servicio.py --imagen ruta/foto.jpg # prueba local sobre una imagen
 """
@@ -21,6 +22,7 @@ import binascii
 import json
 import logging
 import os
+import random
 import threading
 import time
 import urllib.error
@@ -87,6 +89,17 @@ class EstadoServicio:
         self.ultimo_evento_en: str | None = None
 
 
+def sincronizar_memoria_largo_plazo(detector: DetectorPlacas, api_url: str, clave_vision: str) -> None:
+    if not detector.memoria_largo.necesita_sincronizar(30.0):
+        return
+    try:
+        datos = _llamar_api(api_url, clave_vision, "GET", "/api/vision/memoria")
+        if isinstance(datos, dict):
+            detector.memoria_largo.actualizar_desde_backend(datos)
+    except Exception as exc:
+        log.debug("No se pudo sincronizar memoria de largo plazo: %s", exc)
+
+
 def procesar_cola(
     detector: DetectorPlacas,
     api_url: str,
@@ -94,6 +107,7 @@ def procesar_cola(
     raiz_evidencias: Path,
     estado: EstadoServicio | None = None,
 ) -> int:
+    sincronizar_memoria_largo_plazo(detector, api_url, clave_vision)
     cola = _llamar_api(api_url, clave_vision, "GET", "/api/cola?limite=20")
     if not isinstance(cola, list) or not cola:
         return 0
@@ -101,22 +115,54 @@ def procesar_cola(
     procesados = 0
     for ev in cola:
         eid = str(ev["id"])
-        relativa = str(ev["ruta"])
+        rutas_rel = ev.get("rutas") if isinstance(ev.get("rutas"), list) else [str(ev["ruta"])]
+        sesion_id = ev.get("sesion_id")
+        intento_siguiente = int(ev.get("intentos_previos") or 0) + 1
+        ultimo_diagnostico = ev.get("ultimo_diagnostico")
+
         try:
-            archivo = _ruta_evidencia_segura(raiz_evidencias, relativa)
-            res = detector.analizar_archivo(archivo, incluir_recorte=False)
+            archivos = [_ruta_evidencia_segura(raiz_evidencias, str(r)) for r in rutas_rel if r]
+            res = detector.analizar_archivos(
+                archivos,
+                incluir_recorte=False,
+                sesion_id=sesion_id,
+                intento_cola=intento_siguiente,
+                ultimo_diagnostico=str(ultimo_diagnostico) if ultimo_diagnostico else None,
+            )
         except Exception as exc:
             log.exception("Fallo inesperado al analizar %s", eid[:8])
-            cuerpo = {"error": f"Error interno de visión: {exc}", "modelo_version": detector.modelo_version}
+            cuerpo: dict = {
+                "error": f"Error interno de visión: {exc}",
+                "modelo_version": detector.modelo_version,
+                "diagnostico": "ERROR_INTERNO",
+                "escena": {},
+                "pasos": [],
+                "ambiguo": False,
+                "irrecuperable": False,
+            }
         else:
-            if res.error:
-                cuerpo = {"error": res.error, "modelo_version": res.modelo_version}
-            else:
-                cuerpo = {
-                    "placa_candidata": res.placa_candidata,
-                    "confianza": res.confianza,
-                    "modelo_version": res.modelo_version,
+            pasos_serializados = [
+                {
+                    "paso": p.paso,
+                    "observacion": p.observacion,
+                    "herramienta": p.herramienta,
+                    "resultado": p.resultado,
+                    "confianza": p.confianza,
+                    "ms": p.ms,
                 }
+                for p in res.pasos
+            ]
+            cuerpo = {
+                "placa_candidata": res.placa_candidata,
+                "confianza": res.confianza,
+                "modelo_version": res.modelo_version,
+                "error": res.error,
+                "diagnostico": res.diagnostico,
+                "escena": res.escena,
+                "pasos": pasos_serializados,
+                "ambiguo": res.ambiguo,
+                "irrecuperable": res.irrecuperable,
+            }
 
         try:
             r = _llamar_api(api_url, clave_vision, "POST", f"/api/eventos/{eid}/analisis", cuerpo)
@@ -124,13 +170,22 @@ def procesar_cola(
             if estado is not None:
                 estado.procesados += 1
                 estado.ultimo_evento_en = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-            if "error" in cuerpo:
-                log.warning("Evento %s sin placa (%s) -> intento %s, estado %s",
-                            eid[:8], cuerpo["error"], r.get("intento"), r.get("estado"))
+            if cuerpo.get("error"):
+                log.warning(
+                    "Evento %s diag=%s (%s) -> intento %s, estado %s",
+                    eid[:8], cuerpo.get("diagnostico"), cuerpo["error"], r.get("intento"), r.get("estado"),
+                )
             else:
-                log.info("Evento %s -> placa=%s conf=%s estado=%s prioridad=%s",
-                         eid[:8], cuerpo.get("placa_candidata") or "???-???",
-                         cuerpo.get("confianza"), r.get("estado"), r.get("puntaje_utilidad"))
+                log.info(
+                    "Evento %s -> placa=%s conf=%s diag=%s pasos=%d estado=%s prioridad=%s",
+                    eid[:8],
+                    cuerpo.get("placa_candidata") or "???-???",
+                    cuerpo.get("confianza"),
+                    cuerpo.get("diagnostico"),
+                    len(cuerpo.get("pasos") or []),
+                    r.get("estado"),
+                    r.get("puntaje_utilidad"),
+                )
         except urllib.error.HTTPError as exc:
             detalle = exc.read().decode("utf-8", errors="ignore")
             log.warning("Backend rechazó análisis de %s (%s): %s", eid[:8], exc.code, detalle)
@@ -145,6 +200,7 @@ def _bucle_consumidor(
     detener: threading.Event,
 ) -> None:
     aviso_clave_emitido = False
+    fallos_red = 0
     while not detener.is_set():
         clave_vision = _leer_env("ARGOS_CLAVE_VISION")
         if estado.detector is None:
@@ -164,18 +220,24 @@ def _bucle_consumidor(
         aviso_clave_emitido = False
         try:
             procesar_cola(estado.detector, api_url, clave_vision, raiz_evidencias, estado)
+            fallos_red = 0
         except urllib.error.HTTPError as exc:
+            fallos_red = min(fallos_red + 1, 5)
             detalle = exc.read().decode("utf-8", errors="ignore")
             log.error("Error HTTP %s al consultar cola: %s", exc.code, detalle)
-            detener.wait(max(5.0, intervalo_s))
+            pausa = min(30.0, max(intervalo_s, 2.0 ** fallos_red) + random.uniform(0.0, 0.8))
+            detener.wait(pausa)
             continue
         except urllib.error.URLError as exc:
+            fallos_red = min(fallos_red + 1, 5)
             log.warning("Backend no disponible en %s (%s). Reintentando…", api_url, exc.reason)
-            detener.wait(max(3.0, intervalo_s))
+            pausa = min(30.0, max(intervalo_s, 1.8 ** fallos_red) + random.uniform(0.0, 0.8))
+            detener.wait(pausa)
             continue
         except Exception:
+            fallos_red = min(fallos_red + 1, 5)
             log.exception("Error inesperado en el bucle de visión")
-            detener.wait(max(3.0, intervalo_s))
+            detener.wait(min(20.0, max(3.0, intervalo_s * fallos_red)))
             continue
 
         detener.wait(intervalo_s)
@@ -184,7 +246,7 @@ def _bucle_consumidor(
 def _crear_manejador(estado: EstadoServicio):
     class ManejadorVision(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args) -> None:  # noqa: A002
-            return  # evita ruido por cada healthcheck
+            return  # silencia sondeos frecuentes de salud; errores relevantes usan `log`
 
         def _responder(self, codigo: int, cuerpo: dict) -> None:
             datos = json.dumps(cuerpo).encode("utf-8")
@@ -205,6 +267,8 @@ def _crear_manejador(estado: EstadoServicio):
                     "imgsz": det.imgsz if det else None,
                     "procesados": estado.procesados,
                     "ultimo_evento_en": estado.ultimo_evento_en,
+                    "memoria_corto": det.memoria_corto.resumen() if det else None,
+                    "memoria_largo": det.memoria_largo.resumen() if det else None,
                     "error": estado.error_carga,
                 })
                 return
@@ -260,14 +324,14 @@ def main() -> None:
     p.add_argument("--host", default=_leer_env("VISION_HOST", "0.0.0.0"))
     p.add_argument("--puerto", type=int, default=int(_leer_env("VISION_PUERTO", "8001")))
     p.add_argument("--una-vez", action="store_true", help="Procesa la cola pendiente una sola vez y termina")
-    p.add_argument("--imagen", type=Path, help="Ejecuta YOLOv11s + OCR sobre una imagen local e imprime el JSON")
+    p.add_argument("--imagen", type=Path, help="Ejecuta el agente sobre una imagen local e imprime el JSON")
     args = p.parse_args()
 
     ruta_modelo = Path(args.modelo).resolve()
     detector: DetectorPlacas | None = None
     error_carga: str | None = None
     try:
-        log.info("Cargando YOLOv11s desde %s (imgsz=%s, dispositivo=%s)…", ruta_modelo, args.imgsz, args.dispositivo)
+        log.info("Iniciando AgenteVisionVial con %s (imgsz=%s, dispositivo=%s)…", ruta_modelo, args.imgsz, args.dispositivo)
         detector = DetectorPlacas(
             ruta_modelo=ruta_modelo,
             imgsz=args.imgsz,
@@ -275,7 +339,7 @@ def main() -> None:
             dispositivo=args.dispositivo,
             modelo_version=args.modelo_version,
         )
-        log.info("Modelo %s listo.", detector.modelo_version)
+        log.info("Agente %s listo.", detector.modelo_version)
     except Exception as exc:
         error_carga = str(exc)
         log.error("No se pudo cargar el modelo: %s", error_carga)

@@ -22,7 +22,7 @@ RUN pip install --no-cache-dir -r requirements.txt \
     && pip install --no-cache-dir --force-reinstall --no-deps "opencv-python-headless>=4.10.0,<5.0.0" \
     && python -c "import cv2; print('OpenCV', cv2.__version__)"
 
-COPY detector.py servicio.py __init__.py ./
+COPY __init__.py herramientas.py memoria.py agente.py detector.py servicio.py ./
 COPY modelos ./modelos
 
 RUN useradd --create-home argos && mkdir -p /tmp/Ultralytics && chown -R argos:argos /tmp/Ultralytics

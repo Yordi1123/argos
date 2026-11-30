@@ -41,12 +41,26 @@ class EventoNuevo(BaseModel):
         return self
 
 
-class ResultadoAnalisis(BaseModel):
-    """Lo envía el módulo de visión (YOLO + OCR) al terminar un intento."""
-    placa_candidata: str | None = None
+class PasoAgenteEntrada(BaseModel):
+    paso: int = Field(ge=1, le=20)
+    observacion: str = Field(max_length=300)
+    herramienta: str = Field(max_length=120)
+    resultado: str = Field(max_length=300)
     confianza: float | None = Field(default=None, ge=0, le=1)
-    modelo_version: str | None = None
-    error: str | None = None
+    ms: float = Field(default=0.0, ge=0)
+
+
+class ResultadoAnalisis(BaseModel):
+    """Lo envía el Agente Inteligente de Visión (o el simulador) al terminar un intento."""
+    placa_candidata: str | None = Field(default=None, max_length=16)
+    confianza: float | None = Field(default=None, ge=0, le=1)
+    modelo_version: str | None = Field(default=None, max_length=80)
+    error: str | None = Field(default=None, max_length=500)
+    diagnostico: str | None = Field(default=None, max_length=80)
+    escena: dict[str, object] = Field(default_factory=dict)
+    pasos: list[PasoAgenteEntrada] = Field(default_factory=list, max_length=20)
+    ambiguo: bool = False
+    irrecuperable: bool = False
 
 
 class RevisionNueva(BaseModel):

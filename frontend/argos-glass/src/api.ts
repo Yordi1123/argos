@@ -44,10 +44,40 @@ export interface EventoResumen {
   motivo_incierto: string | null;
   ocurrido_en: string;
   placa_candidata: string | null;
+  placa_final?: string | null;
   confianza: Num | null;
   puntaje_utilidad: Num | null;
   modelo_version: string | null;
+  diagnostico?: string | null;
   foto_id: number | null;
+}
+
+export interface PasoAgente {
+  paso: number;
+  observacion: string;
+  herramienta: string;
+  resultado: string;
+  confianza: number | null;
+  ms: number;
+}
+
+export interface EscenaVision {
+  luminancia?: number;
+  contraste?: number;
+  nitidez?: number;
+  condicion_luz?: string;
+  desenfoque?: string;
+  cajas_detectadas?: number;
+  ambiguo?: boolean;
+  fiabilidad_empirica?: number;
+  placas_en_conflicto?: string[];
+}
+
+export interface MemoriaVision {
+  revisados: number;
+  aciertos: number;
+  corregidos: number;
+  precision_empirica: number | null;
 }
 
 export interface EstadoVision {
@@ -59,6 +89,8 @@ export interface EstadoVision {
   procesados: number;
   ultimo_evento_en: string | null;
   cola_pendiente: number;
+  memoria?: MemoriaVision | null;
+  memoria_corto?: { sesiones_activas: number; episodios_corto_plazo: number; regimen_reciente: string | null } | null;
   error: string | null;
 }
 
@@ -83,12 +115,18 @@ export interface DeteccionPlaca {
   tiempo_ms: number;
   modelo_version: string;
   error: string | null;
+  diagnostico?: string;
+  escena?: EscenaVision;
+  pasos?: PasoAgente[];
+  ambiguo?: boolean;
 }
 
 export interface Evidencia { id: number; tipo: 'FOTO' | 'CLIP'; ruta: string; sha256: string; capturada_en: string }
 export interface Analisis {
   intento: number; placa_candidata: string | null; confianza: Num | null;
-  puntaje_utilidad: Num | null; modelo_version: string | null; error: string | null; creado_en: string;
+  puntaje_utilidad: Num | null; modelo_version: string | null; error: string | null;
+  diagnostico?: string | null; escena?: EscenaVision | null; pasos?: PasoAgente[] | null;
+  creado_en: string;
 }
 export interface Revision {
   decision: Decision; placa_final: string | null; comentario: string | null; revisor: string; creado_en: string;
@@ -237,7 +275,8 @@ const n1 = (x: Num) => Math.round(Number(x) * 10) / 10;
 
 export function aEvento(r: EventoResumen): TrafficEvent {
   const d = new Date(r.ocurrido_en);
-  const plate = r.placa_candidata ?? '???-???';
+  const originalPlate = r.placa_candidata ?? '???-???';
+  const plate = r.placa_final ?? originalPlate;
   return {
     id: r.id,
     shortId: `ARG-${r.id.slice(0, 8).toUpperCase()}`,
@@ -247,7 +286,7 @@ export function aEvento(r: EventoResumen): TrafficEvent {
     speed: n1(r.velocidad_kmh),
     limit: n1(r.limite_kmh),
     plate,
-    originalPlate: plate,
+    originalPlate,
     confidence: r.confianza == null ? 0 : n1(Number(r.confianza) * 100),
     state: estadoUI(r.estado),
     estado: r.estado,

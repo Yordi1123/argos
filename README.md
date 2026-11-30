@@ -25,11 +25,12 @@ placa candidata para que **una persona autorizada tome la decisión final**.
 | Servicio | Tecnología | Responsabilidad | Puerto |
 | --- | --- | --- | --- |
 | `db` | PostgreSQL 16 | Eventos, estados, evidencias (con SHA-256), análisis, revisiones, auditoría inmutable | 127.0.0.1:5432 |
-| `backend` | Python 3.12 + FastAPI | API REST, máquina de estados, decisión D2, verificación de integridad | 127.0.0.1:8000 |
-| `vision` | Python 3.12 + YOLOv11s + RapidOCR | Detección de placas peruanas desde la cola (`EN_COLA`) y prueba en memoria | solo red interna |
+| `backend` | Python 3.12 + FastAPI | API REST, máquina de estados, decisión D2, memoria y verificación de integridad | 127.0.0.1:8000 |
+| `vision` | Python 3.12 + Agente Deliberativo (YOLOv11s + RapidOCR) | Diagnóstico de escena, herramientas perceptuales, autocrítica y memoria sobre `EN_COLA` | solo red interna |
 | `frontend` | React + TypeScript + nginx | Panel de revisión humana | 127.0.0.1:8080 |
 
-Cómo funciona la detección de placas (YOLOv11s + OCR) y su pipeline completo: [`docs/vision.md`](docs/vision.md).
+- **Alcance, funcionalidades, matriz PEAS y patrones agénticos (Deliberativo/ReAct, Memoria, Cognitivo, Self-Healing MAPE-K y Determinista):** [`docs/arquitectura.md`](docs/arquitectura.md).
+- **Detalle operativo del agente de visión y pruebas locales:** [`docs/vision.md`](docs/vision.md).
 
 **¿Por qué el agente de captura no está en Docker?** Necesita el puerto USB serial del ESP32
 y baja latencia con la cámara. Docker Desktop en Windows y macOS no expone dispositivos USB a
@@ -120,6 +121,7 @@ La clave se muestra una sola vez; en la base solo queda su SHA-256.
 ```bash
 docker compose exec -T db psql -U argos -d argos -v ON_ERROR_STOP=1 < db/init/02_autenticacion.sql
 docker compose exec -T db psql -U argos -d argos -v ON_ERROR_STOP=1 < db/init/03_contrasenas.sql
+docker compose exec -T db psql -U argos -d argos -v ON_ERROR_STOP=1 < db/init/04_agente_vision.sql
 ```
 
 ## Ciclo de vida de un evento
@@ -160,8 +162,10 @@ EVIDENCIA_GUARDADA → EN_COLA → ANALIZADO → EN_REVISION → CONFIRMADO | DE
 | `POST` | `/api/usuarios/{id}/contrasena` | ADMINISTRADOR: restablecer contraseña |
 | `POST` | `/api/sesiones` · `/api/sesiones/{id}/cerrar` | Agente u OPERADOR/ADMINISTRADOR: jornada con distancia, límite y latencia |
 | `POST` | `/api/eventos` | Agente de captura (clave `OPERADOR`) |
-| `GET` | `/api/cola` | Módulo de visión (clave `VALIDACION_IA`) |
-| `POST` | `/api/eventos/{id}/analisis` | Módulo de visión |
+| `GET` | `/api/cola` | Agente de visión (clave `VALIDACION_IA`): reclamo atómico `SKIP LOCKED` |
+| `GET` | `/api/vision/memoria` | Agente de visión o ADMINISTRADOR: calibración histórica |
+| `POST` | `/api/eventos/{id}/analisis` | Agente de visión: resultado, diagnóstico y traza de pasos |
+| `GET` · `POST` | `/api/vision/estado` · `/api/vision/detectar` | Personas con sesión: telemetría del agente y prueba en RAM |
 | `GET` | `/api/eventos?estado=` · `/api/eventos/{id}` | Personas con sesión (cualquier rol) |
 | `POST` | `/api/eventos/{id}/revision` | REVISOR o ADMINISTRADOR (el revisor sale de la sesión) |
 | `GET` | `/api/evidencias/{id}/archivo` | Personas con sesión: foto verificada por hash |
@@ -180,13 +184,16 @@ Incluye el volcado de la base, las evidencias comprimidas y un `SHA256SUMS`.
 argos/
 ├── docker-compose.yml
 ├── .env.example
-├── db/init/01_esquema.sql     # esquema, estados, auditoría inmutable, usuarios demo
-├── backend/                   # FastAPI
-│   └── app/{main,config,db,estados,esquemas}.py, routers/
-├── frontend/                  # React + TS → nginx (proxy /api → backend)
-├── agente/simulador.py        # contrato de referencia para el agente real
-├── scripts/respaldo.sh
-└── data/evidencias/           # fotos (fuera de git)
+├── docs/{arquitectura,vision,versionado}.md
+├── db/init/01..04_*.sql       # esquema, autenticación, contraseñas y agente de visión
+├── backend/                   # FastAPI (API, máquina de estados, D1/D2, seguridad)
+│   └── app/{main,config,db,estados,esquemas,auth,contrasenas,cuentas,claves}.py, routers/
+├── vision/                    # Agente Inteligente de Visión Vial (YOLOv11s + RapidOCR)
+│   └── {agente,herramientas,memoria,detector,servicio}.py, modelos/
+├── frontend/argos-glass/      # React + TS → nginx (proxy /api → backend)
+├── agente/simulador.py        # contrato de referencia para el agente de captura
+├── scripts/{respaldo,version}.sh
+└── data/evidencias/           # fotos selladas con SHA-256 (fuera de git)
 ```
 
 ## Pendiente antes del piloto

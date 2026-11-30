@@ -4,7 +4,7 @@ import { api, puede, REVISABLES, type Auditoria, type EventoDetalle, type Sesion
 import { cuandoFue, resumenParaRol, tituloSaludo } from './saludo';
 import { useCountUp } from './hooks';
 import { AuditTimeline, Badge, Bars, Camera, EventTable, Gauge, Glass, Heading, Icon, ModernAreaChart, PlateTag, Road, Sparkline, TrendPill } from './components';
-import { PanelVision } from './vision';
+import { PanelVision, TrazaAgente } from './vision';
 import { CamaraEnVivo, HistorialLecturas } from './monitor';
 import { hhmmss, useRadarEnVivo, useVelocidadAnimada } from './radar';
 
@@ -610,6 +610,7 @@ export function Detail({ c, review }: { c: Ctx; review: boolean }) {
   const foto = fotos[Math.min(c.frame, Math.max(0, fotos.length - 1))];
   const dt = d ? (d.t2_us - d.t1_us) / 1_000_000 : null;
   const ultimo = d?.analisis.filter((a) => !a.error).at(-1);
+  const ultimoIntento = d?.analisis.at(-1);
   const canReview = REVISABLES.includes(e.estado);
   const esRevisor = puede.revisar(c.user.rol);
 
@@ -708,6 +709,15 @@ export function Detail({ c, review }: { c: Ctx; review: boolean }) {
               <div><small>Velocidad Registrada</small><b className="speed">{e.speed} km/h</b></div>
               <div><small>Límite Permitido</small><b>{e.limit} km/h</b></div>
             </div>
+
+            {ultimoIntento && (
+              <TrazaAgente
+                diagnostico={ultimoIntento.diagnostico}
+                escena={ultimoIntento.escena}
+                pasos={ultimoIntento.pasos}
+                compacto
+              />
+            )}
 
             {review && !canReview ? (
               <div className="glass-notice" style={{ marginTop: 22 }}>

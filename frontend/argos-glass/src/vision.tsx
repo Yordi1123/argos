@@ -1,11 +1,37 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, type DeteccionPlaca, type EstadoVision } from './api';
+import { api, type DeteccionPlaca, type EscenaVision, type EstadoVision, type PasoAgente } from './api';
 import { Glass, Icon, PlateTag } from './components';
 import { useInterval } from './hooks';
 import './vision.css';
 
 const LIMITE_DIRECTO_BYTES = 650_000;
 const LADO_MAX_PX = 1600;
+
+const DIAGNOSTICO_UI: Record<string, string> = {
+  LECTURA_CONFIABLE: 'Lectura estándar confiable',
+  RECUPERADO_BAJA_LUZ: 'Recuperado · baja iluminación',
+  RECUPERADO_CONTRALUZ: 'Recuperado · contraluz',
+  RECUPERADO_RESTAURACION_ROI: 'Recuperado · restauración de recorte',
+  RECUPERADO_MULTIESCALA: 'Recuperado · búsqueda multiescala',
+  RECUPERADO_FOTO_ALTERNATIVA: 'Recuperado · fotograma secundario',
+  LECTURA_PARCIAL: 'Lectura parcial',
+  PLACA_ILEGIBLE: 'Placa localizada ilegible',
+  AMBIGUEDAD_MULTIPLES_PLACAS: 'Ambigüedad · múltiples placas',
+  SIN_PLACA: 'Sin placa localizada',
+  SIN_PLACA_NOCTURNA: 'Sin placa · escena nocturna',
+  SIN_PLACA_BAJA_LUZ: 'Sin placa · baja iluminación',
+  SIN_PLACA_CONTRALUZ: 'Sin placa · contraluz',
+  SIN_PLACA_DESENFOQUE: 'Sin placa · desenfoque alto',
+  ARCHIVO_CORRUPTO: 'Archivo ilegible',
+};
+
+const LUZ_UI: Record<string, string> = {
+  DIURNA: 'Diurna',
+  BAJA_LUZ: 'Baja luz',
+  NOCTURNA: 'Nocturna',
+  CONTRALUZ: 'Contraluz',
+  SOBREEXPUESTA: 'Sobreexpuesta',
+};
 
 function leerComoDataUrl(archivo: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -98,6 +124,65 @@ function Medidor({ etiqueta, valor, vacio = '—', orden }: { etiqueta: string; 
   );
 }
 
+/** Traza deliberativa explicable del Agente de Visión (reutilizada en Detección y en Expediente). */
+export function TrazaAgente({
+  diagnostico,
+  escena,
+  pasos,
+  compacto = false,
+}: {
+  diagnostico?: string | null;
+  escena?: EscenaVision | null;
+  pasos?: PasoAgente[] | null;
+  compacto?: boolean;
+}) {
+  const lista = pasos ?? [];
+  if (!diagnostico && lista.length === 0) return null;
+  const luz = escena?.condicion_luz ? (LUZ_UI[escena.condicion_luz] ?? escena.condicion_luz) : null;
+
+  return (
+    <div className={`vis-traza ${compacto ? 'compacto' : ''}`}>
+      <div className="vis-traza-cab">
+        <small className="muted">PROCESO DELIBERATIVO DEL AGENTE</small>
+        {diagnostico && (
+          <span className={`tag-pill ${escena?.ambiguo ? 'vis-tag-alerta' : ''}`}>
+            {DIAGNOSTICO_UI[diagnostico] ?? diagnostico}
+          </span>
+        )}
+      </div>
+
+      {escena && (luz || escena.luminancia != null || escena.nitidez != null) && (
+        <div className="vis-escena-chips">
+          {luz && <span>Escena: <b>{luz}</b></span>}
+          {escena.luminancia != null && <span>Luminancia: <b>{escena.luminancia}</b></span>}
+          {escena.nitidez != null && <span>Nitidez: <b>{escena.nitidez}</b></span>}
+          {escena.fiabilidad_empirica != null && (
+            <span>Fiabilidad memoria: <b>{(escena.fiabilidad_empirica * 100).toFixed(1)}%</b></span>
+          )}
+        </div>
+      )}
+
+      {lista.length > 0 && (
+        <ol className="vis-pasos-lista">
+          {lista.map((p) => (
+            <li key={p.paso} className="vis-paso-item">
+              <span className="vis-paso-num">{p.paso}</span>
+              <div className="vis-paso-cuerpo">
+                <div className="vis-paso-top">
+                  <code>{p.herramienta}</code>
+                  <small>{p.ms.toFixed(0)} ms</small>
+                </div>
+                <small className="vis-paso-obs">{p.observacion}</small>
+                <span className="vis-paso-res">{p.resultado}</span>
+              </div>
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
+  );
+}
+
 export function PanelVision({ toast }: { toast: (t: string) => void }) {
   const [estado, setEstado] = useState<EstadoVision | null>(null);
   const [vistaPrevia, setVistaPrevia] = useState<string | null>(null);
@@ -134,7 +219,7 @@ export function PanelVision({ toast }: { toast: (t: string) => void }) {
       const r = await api.detectarPlaca(dataUrl);
       setResultado(r);
       setIntento((k) => k + 1);
-      if (!r.detectada) {
+      if (!r.detectada || r.ambiguo) {
         toast(r.error ?? 'No se detectó ninguna placa en la imagen');
       }
     } catch (err) {
@@ -153,6 +238,10 @@ export function PanelVision({ toast }: { toast: (t: string) => void }) {
 
   const activo = estado?.disponible === true;
   const caja = resultado?.caja;
+  const mem = estado?.memoria;
+  const textoMemoria = mem && mem.revisados > 0 && mem.precision_empirica != null
+    ? `${(mem.precision_empirica * 100).toFixed(1)}% (${mem.revisados} rev.)`
+    : 'Calibración base';
 
   return (
     <Glass className="vis-panel">
@@ -160,31 +249,31 @@ export function PanelVision({ toast }: { toast: (t: string) => void }) {
         <div>
           <h2>Inspección de Imagen</h2>
           <small className="muted">
-            Evaluación puntual de detección y lectura OCR en memoria.
+            Evaluación deliberativa en memoria (diagnóstico de escena, selección de herramientas y autocrítica).
           </small>
         </div>
         <span className={`badge-pill ${activo ? 'valid' : 'discard'}`}>
           <span className="b-dot" />
-          {estado == null ? 'Consultando…' : activo ? 'Servicio activo' : 'Servicio desconectado'}
+          {estado == null ? 'Consultando…' : activo ? 'Agente activo' : 'Servicio desconectado'}
         </span>
       </div>
 
       <div className="vis-status-strip">
         <div className="vis-metric">
-          <small>Modelo</small>
-          <b>{estado?.modelo_version ?? 'yolov11s-pe+ocr'}</b>
+          <small>Agente / Modelo</small>
+          <b>{estado?.modelo_version ?? 'argos-agente-v1'}</b>
         </div>
         <div className="vis-metric">
-          <small>Resolución / Motor</small>
-          <b>{estado?.imgsz ? `${estado.imgsz}×${estado.imgsz} px · ${(estado.dispositivo ?? 'cpu').toUpperCase()}` : '—'}</b>
+          <small>Escala / Motor</small>
+          <b>{estado?.imgsz ? `${estado.imgsz}–1120 px · ${(estado.dispositivo ?? 'cpu').toUpperCase()}` : '—'}</b>
         </div>
         <div className="vis-metric">
-          <small>En cola</small>
-          <b>{estado ? (estado.cola_pendiente === 1 ? '1 evento' : `${estado.cola_pendiente} eventos`) : '—'}</b>
+          <small>Cola / Sesión</small>
+          <b>{estado ? `${estado.cola_pendiente} en cola · ${estado.procesados} proc.` : '—'}</b>
         </div>
-        <div className="vis-metric">
-          <small>Procesados en sesión</small>
-          <b>{estado ? (estado.procesados === 1 ? '1 evento' : `${estado.procesados} eventos`) : '—'}</b>
+        <div className="vis-metric" title="Precisión empírica calculada frente a los dictámenes de revisores humanos">
+          <small>Memoria validada</small>
+          <b>{estado ? textoMemoria : '—'}</b>
         </div>
       </div>
 
@@ -231,7 +320,7 @@ export function PanelVision({ toast }: { toast: (t: string) => void }) {
                       <span className="vis-escaneo-linea" />
                     </div>
                   )}
-                  {analizando && <div className="vis-escaneo-estado" role="status"><span className="vis-giro" /> Analizando imagen…</div>}
+                  {analizando && <div className="vis-escaneo-estado" role="status"><span className="vis-giro" /> Evaluando escena y herramientas…</div>}
                   {caja && caja.ancho_img > 0 && caja.alto_img > 0 && (
                     <div
                       key={intento}
@@ -269,7 +358,7 @@ export function PanelVision({ toast }: { toast: (t: string) => void }) {
 
         <div className="vis-result-box">
           <div className="card-top-row">
-            <small className="muted">RESULTADO DE INFERENCIA</small>
+            <small className="muted">RESULTADO DEL AGENTE</small>
             {resultado && <span className="tag-pill">{resultado.tiempo_ms.toFixed(0)} ms</span>}
           </div>
 
@@ -282,14 +371,23 @@ export function PanelVision({ toast }: { toast: (t: string) => void }) {
             </div>
           ) : !resultado ? (
             <div className="empty-cell">
-              Seleccione una imagen para ejecutar el reconocimiento.
+              Seleccione una imagen para ejecutar el diagnóstico de escena y el reconocimiento.
             </div>
           ) : !resultado.detectada ? (
-            <div className="glass-notice vis-revela" key={intento}>
-              <b>Sin detección:</b> {resultado.error ?? 'No se encontró ninguna placa con el umbral configurado.'}
+            <div key={intento}>
+              <div className="glass-notice vis-revela">
+                <b>Sin detección:</b> {resultado.error ?? 'No se encontró ninguna placa con el umbral configurado.'}
+              </div>
+              <TrazaAgente diagnostico={resultado.diagnostico} escena={resultado.escena} pasos={resultado.pasos} />
             </div>
           ) : (
             <div key={intento}>
+              {resultado.ambiguo && (
+                <div className="glass-notice vis-revela" style={{ marginBottom: 12 }}>
+                  <b>Alerta de autocrítica:</b> {resultado.error ?? 'Múltiples placas detectadas en la misma escena.'}
+                </div>
+              )}
+
               <div className="vis-revela" style={{ margin: '12px 0', '--i': 0 } as React.CSSProperties}>
                 <PlacaEscrita placa={resultado.placa_candidata} />
               </div>
@@ -304,12 +402,14 @@ export function PanelVision({ toast }: { toast: (t: string) => void }) {
               <div className="statlist">
                 <Medidor orden={2} etiqueta="Detección de placa" valor={resultado.confianza_deteccion} />
                 <Medidor orden={3} etiqueta="Lectura OCR" valor={resultado.confianza_ocr} vacio="Ilegible" />
-                <Medidor orden={4} etiqueta="Confianza combinada" valor={resultado.confianza} />
+                <Medidor orden={4} etiqueta="Confianza calibrada" valor={resultado.confianza} />
                 <div className="vis-revela" style={{ '--i': 5 } as React.CSSProperties}>
                   <small>Texto leído</small>
                   <b>{resultado.texto_ocr ?? '—'}</b>
                 </div>
               </div>
+
+              <TrazaAgente diagnostico={resultado.diagnostico} escena={resultado.escena} pasos={resultado.pasos} />
             </div>
           )}
 
