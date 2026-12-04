@@ -1,5 +1,6 @@
 # Secretos
 .env
+docs/ARGOS_Informe-producto_IIU.docx
 
 # Evidencias y respaldos (datos personales: nunca a git)
 data/evidencias/*
