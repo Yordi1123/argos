@@ -94,6 +94,24 @@ export interface EstadoVision {
   error: string | null;
 }
 
+export interface EstadoCamara {
+  servicio_conectado: boolean;
+  estado: 'conectada' | 'sin_senal' | 'iniciando' | 'desconectada';
+  etiqueta: string;
+  dispositivo: string | null;
+  resolucion_captura: string | null;
+  fps_captura: number;
+  resolucion_preview: string | null;
+  fps_preview: number;
+  buffer_cuadros: number;
+  buffer_segundos: number;
+  desfase_camara_ms: number;
+  espectadores: number;
+  max_espectadores: number;
+  ultimo_cuadro_en: string | null;
+  error: string | null;
+}
+
 export interface CajaDeteccion {
   x1: number;
   y1: number;
@@ -234,6 +252,10 @@ export const api = {
   visionEstado: (sondeo = false) => pedir<EstadoVision>('/api/vision/estado', { sondeo }),
   detectarPlaca: (imagenBase64: string) =>
     pedir<DeteccionPlaca>('/api/vision/detectar', json('POST', { imagen_base64: imagenBase64 })),
+
+  // Cámara en vivo (servicio de captura local V4L2 → backend MJPEG)
+  camaraEstado: (sondeo = false) => pedir<EstadoCamara>('/api/camara/estado', { sondeo }),
+  urlStreamCamara: (marca?: number) => (marca ? `/api/camara/stream?t=${marca}` : '/api/camara/stream'),
 };
 
 /** Qué puede hacer cada rol en el panel. La autorización real la aplica el backend; esto solo adapta la UI. */
