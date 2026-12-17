@@ -44,6 +44,8 @@ IMGSZ_DEFECTO = 800
 IMGSZ_MULTIESCALA = 1120
 UMBRAL_CONF_DEFECTO = 0.25
 MAX_PASOS = 4
+MAX_FOTOS_EVALUAR = 5
+MAX_PASOS_MULTIFOTO = 6
 
 FORMATO_PLACA_SIIV = re.compile(r"^[A-Z0-9]{3}-\d{3}$")
 ENCABEZADOS_IGNORADOS = {"PERU", "PERÚ", "PE", "DELPERU", "REPUBLICADELPERU"}
@@ -410,6 +412,22 @@ class AgenteVisionVial:
             return (2, round(min(1.0, 0.50 * h.conf_yolo + 0.50 * h.conf_ocr), 4))
         return (1, round(min(1.0, 0.50 * h.conf_yolo), 4))
 
+    @staticmethod
+    def _peso_posicion_fotograma(idx_original: int, nombre: str) -> float:
+        """Prioriza ligeramente el cuadro elegido (t0) cuando la nitidez entre vecinos es similar."""
+        bajo = nombre.lower()
+        if "_t0." in bajo or idx_original == 0:
+            return 1.12
+        if "_m1." in bajo or "_p1." in bajo or idx_original in (1, 2):
+            return 1.05
+        return 1.00
+
+    @staticmethod
+    def _clave_calidad_resultado(res: ResultadoDeteccion) -> tuple[int, int, float]:
+        valida = 1 if (res.detectada and res.placa_candidata and FORMATO_PLACA_SIIV.match(res.placa_candidata)) else 0
+        detectada = 1 if res.detectada else 0
+        return (valida, detectada, float(res.confianza or 0.0))
+
     def analizar_archivos(
         self,
         rutas: list[Path],
@@ -419,7 +437,7 @@ class AgenteVisionVial:
         intento_cola: int = 1,
         ultimo_diagnostico: str | None = None,
     ) -> ResultadoDeteccion:
-        """Analiza una o más evidencias fotográficas de un evento, cambiando de foto si la primera falla."""
+        """Analiza hasta 5 evidencias fotográficas de un evento con triaje rápido por nitidez."""
         if not rutas:
             return ResultadoDeteccion(
                 detectada=False,
@@ -430,75 +448,164 @@ class AgenteVisionVial:
             )
 
         inicio_global = time.perf_counter()
+        candidatas_ruta = rutas[:MAX_FOTOS_EVALUAR]
         pasos_acumulados: list[PasoAgente] = []
-        mejor_global: ResultadoDeteccion | None = None
-        archivos_validos = 0
 
-        for idx_foto, ruta in enumerate(rutas[:2]):
+        # Caso de 1 sola foto: flujo directo sin triaje adicional
+        if len(candidatas_ruta) == 1:
+            ruta = candidatas_ruta[0]
             if not ruta.is_file():
-                pasos_acumulados.append(
-                    PasoAgente(
-                        paso=len(pasos_acumulados) + 1,
-                        observacion=f"Verificación de archivo {ruta.name}",
-                        herramienta="lector_evidencia",
-                        resultado="Archivo inexistente en almacenamiento",
-                    )
+                return ResultadoDeteccion(
+                    detectada=False,
+                    modelo_version=self.modelo_version,
+                    tiempo_ms=round((time.perf_counter() - inicio_global) * 1000, 1),
+                    error=f"No existe el archivo de evidencia: {ruta.name}",
+                    diagnostico="ARCHIVO_CORRUPTO",
+                    pasos=[
+                        PasoAgente(
+                            paso=1,
+                            observacion=f"Verificación de archivo {ruta.name}"[:295],
+                            herramienta="lector_evidencia",
+                            resultado="Archivo inexistente en almacenamiento",
+                        )
+                    ],
+                    irrecuperable=True,
                 )
-                continue
-
-            archivos_validos += 1
-            presupuesto = max(1, MAX_PASOS - len(pasos_acumulados))
-            res = self.analizar_bytes(
+            return self.analizar_bytes(
                 ruta.read_bytes(),
                 incluir_recorte=incluir_recorte,
                 sesion_id=sesion_id,
                 intento_cola=intento_cola,
                 ultimo_diagnostico=ultimo_diagnostico,
-                max_pasos=presupuesto,
-                etiqueta_fuente=f"Foto #{idx_foto + 1} ({ruta.name})" if len(rutas) > 1 else None,
+                max_pasos=MAX_PASOS,
             )
 
-            desplazados = [
-                PasoAgente(
-                    paso=len(pasos_acumulados) + i + 1,
-                    observacion=p.observacion,
-                    herramienta=p.herramienta,
-                    resultado=p.resultado,
-                    confianza=p.confianza,
-                    ms=p.ms,
+        # Caso multi-fotograma (hasta 5 cuadros: t0 ± 2): triaje rápido por nitidez Laplaciana (~25 ms)
+        t_triaje = time.perf_counter()
+        validas: list[tuple[float, int, Path, bytes, PerfilEscena]] = []
+        for idx_orig, ruta in enumerate(candidatas_ruta):
+            if not ruta.is_file():
+                pasos_acumulados.append(
+                    PasoAgente(
+                        paso=len(pasos_acumulados) + 1,
+                        observacion=f"Verificación de archivo {ruta.name}"[:295],
+                        herramienta="lector_evidencia",
+                        resultado="Archivo inexistente en almacenamiento",
+                    )
                 )
-                for i, p in enumerate(res.pasos)
-            ]
-            pasos_acumulados.extend(desplazados)
-            res.pasos = list(pasos_acumulados)
-            res.tiempo_ms = round((time.perf_counter() - inicio_global) * 1000, 1)
+                continue
+            datos_img = ruta.read_bytes()
+            arreglo = np.frombuffer(datos_img, dtype=np.uint8)
+            img_bgr = cv2.imdecode(arreglo, cv2.IMREAD_COLOR)
+            if img_bgr is None:
+                pasos_acumulados.append(
+                    PasoAgente(
+                        paso=len(pasos_acumulados) + 1,
+                        observacion=f"Decodificación de {ruta.name}"[:295],
+                        herramienta="decodificador_imagen",
+                        resultado="Archivo corrupto o ilegible",
+                    )
+                )
+                continue
+            perfil = diagnosticar_escena(img_bgr)
+            puntaje = perfil.nitidez * self._peso_posicion_fotograma(idx_orig, ruta.name)
+            validas.append((puntaje, idx_orig, ruta, datos_img, perfil))
 
-            if idx_foto > 0 and res.detectada and res.placa_candidata:
-                res.diagnostico = "RECUPERADO_FOTO_ALTERNATIVA"
-
-            if res.ambiguo:
-                return res
-            if res.detectada and res.placa_candidata and FORMATO_PLACA_SIIV.match(res.placa_candidata):
-                return res
-            if mejor_global is None or (res.detectada and not mejor_global.detectada):
-                mejor_global = res
-            if len(pasos_acumulados) >= MAX_PASOS:
-                break
-
-        if archivos_validos == 0:
+        if not validas:
             return ResultadoDeteccion(
                 detectada=False,
                 modelo_version=self.modelo_version,
                 tiempo_ms=round((time.perf_counter() - inicio_global) * 1000, 1),
-                error=f"No existe el archivo de evidencia: {rutas[0].name}",
+                error=f"Ninguna evidencia legible (primera: {candidatas_ruta[0].name})",
                 diagnostico="ARCHIVO_CORRUPTO",
-                pasos=pasos_acumulados,
+                pasos=pasos_acumulados[:20],
                 irrecuperable=True,
             )
 
+        validas.sort(key=lambda item: item[0], reverse=True)
+        ms_triaje = round((time.perf_counter() - t_triaje) * 1000, 1)
+        resumen_orden = ", ".join(
+            f"#{idx_o + 1} (nit. {perf.nitidez})" for _, idx_o, _, _, perf in validas
+        )
+        pasos_acumulados.append(
+            PasoAgente(
+                paso=len(pasos_acumulados) + 1,
+                observacion=f"Triaje por nitidez de {len(validas)}/{len(candidatas_ruta)} fotogramas del evento",
+                herramienta=f"triaje_nitidez({len(validas)}_fotos)",
+                resultado=f"Orden priorizado: {resumen_orden}"[:295],
+                ms=ms_triaje,
+            )
+        )
+
+        mejor_global: ResultadoDeteccion | None = None
+        mejor_idx_orig = validas[0][1]
+        mejor_nombre = validas[0][2].name
+        pasos_inferencia = 0
+        evaluadas = 0
+
+        for pos_ranking, (_, idx_orig, ruta, datos_img, perfil) in enumerate(validas):
+            restantes = MAX_PASOS_MULTIFOTO - pasos_inferencia
+            if restantes <= 0:
+                break
+            presupuesto = min(3 if pos_ranking == 0 else 2, restantes)
+            evaluadas += 1
+
+            res = self.analizar_bytes(
+                datos_img,
+                incluir_recorte=incluir_recorte,
+                sesion_id=sesion_id,
+                intento_cola=intento_cola,
+                ultimo_diagnostico=ultimo_diagnostico,
+                max_pasos=presupuesto,
+                etiqueta_fuente=f"Foto #{idx_orig + 1} (nit. {perfil.nitidez})",
+            )
+
+            pasos_inferencia += min(presupuesto, max(1, len(res.pasos)))
+            for p in res.pasos:
+                if len(pasos_acumulados) >= 20:
+                    break
+                pasos_acumulados.append(
+                    PasoAgente(
+                        paso=len(pasos_acumulados) + 1,
+                        observacion=p.observacion[:295],
+                        herramienta=p.herramienta[:115],
+                        resultado=p.resultado[:295],
+                        confianza=p.confianza,
+                        ms=p.ms,
+                    )
+                )
+
+            if res.ambiguo:
+                res.pasos = list(pasos_acumulados)
+                res.tiempo_ms = round((time.perf_counter() - inicio_global) * 1000, 1)
+                res.escena.update({
+                    "fotogramas_totales": len(validas),
+                    "fotogramas_evaluados": evaluadas,
+                    "fotograma_seleccionado": f"#{idx_orig + 1} ({ruta.name})",
+                })
+                return res
+
+            if mejor_global is None or self._clave_calidad_resultado(res) > self._clave_calidad_resultado(mejor_global):
+                mejor_global = res
+                mejor_idx_orig = idx_orig
+                mejor_nombre = ruta.name
+
+            es_siiv = bool(res.detectada and res.placa_candidata and FORMATO_PLACA_SIIV.match(res.placa_candidata))
+            # Corte temprano: lectura SIIV confiable en el cuadro más nítido, o lectura SIIV tras evaluar ≥2 cuadros
+            if es_siiv and ((res.confianza or 0.0) >= 0.72 or evaluadas >= 2):
+                break
+
         assert mejor_global is not None
-        mejor_global.pasos = pasos_acumulados
+        if mejor_idx_orig > 0 and mejor_global.detectada and mejor_global.placa_candidata:
+            if mejor_global.diagnostico == "LECTURA_CONFIABLE":
+                mejor_global.diagnostico = "RECUPERADO_FOTO_ALTERNATIVA"
+        mejor_global.pasos = list(pasos_acumulados)
         mejor_global.tiempo_ms = round((time.perf_counter() - inicio_global) * 1000, 1)
+        mejor_global.escena.update({
+            "fotogramas_totales": len(validas),
+            "fotogramas_evaluados": evaluadas,
+            "fotograma_seleccionado": f"#{mejor_idx_orig + 1} ({mejor_nombre})",
+        })
         return mejor_global
 
     def analizar_archivo(

@@ -127,7 +127,7 @@ def siguiente_en_cola(limite: int = Query(5, ge=1, le=50),
                ),
                actualizados AS (
                    UPDATE eventos e
-                   SET reservado_hasta = now() + interval '60 seconds'
+                   SET reservado_hasta = now() + interval '90 seconds'
                    FROM reclamados r
                    WHERE e.id = r.id
                    RETURNING e.id, e.sesion_id, e.velocidad_kmh, e.creado_en

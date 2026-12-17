@@ -31,6 +31,7 @@ placa candidata para que **una persona autorizada tome la decisión final**.
 
 - **Alcance, funcionalidades, matriz PEAS y patrones agénticos (Deliberativo/ReAct, Memoria, Cognitivo, Self-Healing MAPE-K y Determinista):** [`docs/arquitectura.md`](docs/arquitectura.md).
 - **Detalle operativo del agente de visión y pruebas locales:** [`docs/vision.md`](docs/vision.md).
+- **Integración de cámara del celular (scrcpy + V4L2, búfer 1080p y vista en vivo):** [`docs/camara.md`](docs/camara.md).
 
 **¿Por qué el agente de captura no está en Docker?** Necesita el puerto USB serial del ESP32
 y baja latencia con la cámara. Docker Desktop en Windows y macOS no expone dispositivos USB a
@@ -166,6 +167,8 @@ EVIDENCIA_GUARDADA → EN_COLA → ANALIZADO → EN_REVISION → CONFIRMADO | DE
 | `GET` | `/api/vision/memoria` | Agente de visión o ADMINISTRADOR: calibración histórica |
 | `POST` | `/api/eventos/{id}/analisis` | Agente de visión: resultado, diagnóstico y traza de pasos |
 | `GET` · `POST` | `/api/vision/estado` · `/api/vision/detectar` | Personas con sesión: telemetría del agente y prueba en RAM |
+| `POST` | `/api/camara/estado` · `/api/camara/ingesta` | Servicio de captura (clave `OPERADOR`): telemetría y vista previa `640×360` bajo demanda |
+| `GET` | `/api/camara/estado` · `/api/camara/stream` | Personas con sesión: estado real y flujo MJPEG (máx. 2 espectadores) |
 | `GET` | `/api/eventos?estado=` · `/api/eventos/{id}` | Personas con sesión (cualquier rol) |
 | `POST` | `/api/eventos/{id}/revision` | REVISOR o ADMINISTRADOR (el revisor sale de la sesión) |
 | `GET` | `/api/evidencias/{id}/archivo` | Personas con sesión: foto verificada por hash |
@@ -200,7 +203,8 @@ argos/
 
 - [x] **Autenticación.** Correo + contraseña (Argon2id) para personas, claves de API para servicios.
 - [x] **Módulo de visión real (`vision/`).** YOLOv11s entrenado para placas peruanas + OCR offline usando `GET /api/cola` y `POST /api/eventos/{id}/analisis`.
+- [x] **Servicio de cámara (`agente/camara.py`, `scripts/camara.sh`).** Lector único V4L2 (`scrcpy` + `v4l2loopback`), búfer circular 1080p con extracción de 5 cuadros (`t0 ± 2`), vista previa MJPEG `640×360` autenticada (máx. 2 espectadores) y triaje multi-fotograma en `vision/`.
 - [ ] Inicio de sesión con Google (código listo; falta configurar Google Cloud).
-- [ ] Agente de captura real: lectura serial del ESP32, buffer circular de cuadros RTSP, D1.
+- [ ] Lector serial del ESP32 + D1 (definir `CUT2` o sincronización de relojes) y calibración del desfase cámara–sensor con el LED rojo (GPIO 23).
 - [ ] Cambiar la contraseña de `.env` y rotar las claves de servicio en la laptop del piloto.
 - [ ] Definir el plazo de conservación de evidencias (Ley N.° 29733).

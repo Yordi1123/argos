@@ -18,11 +18,14 @@ Responsabilidades:
 Uso:
   python3 agente/camara.py
   python3 agente/camara.py --etiqueta CelularARGOS --preview-fps 12
+  python3 agente/camara.py --probar-captura                       # pide 5 cuadros al servicio activo (127.0.0.1:8090)
+  python3 agente/camara.py --probar-captura --registrar-evento    # captura 5 cuadros y encola evento de prueba hacia vision
 """
 from __future__ import annotations
 
 import argparse
 import collections
+import hashlib
 import http.client
 import json
 import logging
@@ -36,6 +39,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -148,6 +152,8 @@ class ConfigCamara:
     api_url: str = "http://127.0.0.1:8000"
     control_host: str = "127.0.0.1"
     control_puerto: int = 8090
+    evidencias_dir: Path = RAIZ_REPO / "data" / "evidencias"
+    calidad_evidencia: int = 95
     clave_api: str = ""
 
 
@@ -168,6 +174,33 @@ def _escalar_preview(frame_bgr: np.ndarray, max_ancho: int, max_alto: int) -> np
     nuevo_ancho = max(2, int(round(ancho * escala)))
     nuevo_alto = max(2, int(round(alto * escala)))
     return cv2.resize(frame_bgr, (nuevo_ancho, nuevo_alto), interpolation=cv2.INTER_AREA)
+
+
+def _nitidez_rapida(frame_bgr: np.ndarray) -> float:
+    """Varianza del Laplaciano sobre una muestra 640px (misma métrica base que vision/herramientas.py)."""
+    alto, ancho = frame_bgr.shape[:2]
+    gris = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2GRAY)
+    if ancho > 720:
+        escala = 640.0 / float(ancho)
+        gris = cv2.resize(gris, (640, max(1, round(alto * escala))), interpolation=cv2.INTER_AREA)
+    return round(float(cv2.Laplacian(gris, cv2.CV_64F).var()), 1)
+
+
+def _etiqueta_offset(offset: int) -> str:
+    if offset == 0:
+        return "t0"
+    return f"m{abs(offset)}" if offset < 0 else f"p{offset}"
+
+
+def _orden_etiqueta(nombre_archivo: str) -> tuple[int, int]:
+    m = re.search(r"_(t0|m\d+|p\d+)\.[^.]+$", nombre_archivo)
+    if not m:
+        return (999, 0)
+    et = m.group(1)
+    if et == "t0":
+        return (0, 0)
+    n = int(et[1:])
+    return (n, -n if et.startswith("m") else n)
 
 
 class ServicioCamara:
@@ -276,6 +309,188 @@ class ServicioCamara:
             datos["max_espectadores"] = self._max_espectadores
         datos["t_monotonic"] = round(time.monotonic(), 6)
         return datos
+
+    # ------------------------------------------------------------------ punto de extensión: captura de evidencia
+
+    def capturar_ventana(
+        self,
+        *,
+        evento_id: str | None = None,
+        t_monotonic: float | None = None,
+        desfase_ms: float | None = None,
+        anteriores: int = 2,
+        posteriores: int = 2,
+        esperar_posteriores_s: float = 0.35,
+        directorio: Path | None = None,
+    ) -> dict:
+        """Extrae del búfer 1080p el cuadro más cercano a `t_monotonic + desfase` ± N vecinos y los persiste.
+
+        - Nunca toma cuadros del flujo reducido de vista previa (640×360).
+        - Persiste primero los archivos JPG con escritura atómica + permisos de lectura para Docker,
+          calcula SHA-256 y devuelve la lista `evidencias` con `t0` primero lista para `POST /api/eventos`.
+        - Idempotente por `evento_id`: si ya existen archivos sellados para ese UUID, los devuelve sin sobrescribir.
+        """
+        if not (0 <= anteriores <= 10 and 0 <= posteriores <= 10):
+            raise ValueError("anteriores y posteriores deben estar entre 0 y 10")
+        if not (0.0 <= esperar_posteriores_s <= 2.0):
+            raise ValueError("esperar_posteriores_s debe estar entre 0 y 2 segundos")
+
+        try:
+            eid = str(uuid.UUID(evento_id)) if evento_id else str(uuid.uuid4())
+        except (ValueError, AttributeError) as exc:
+            raise ValueError(f"evento_id inválido (debe ser UUID): {evento_id!r}") from exc
+
+        raiz = (directorio or self.cfg.evidencias_dir).resolve()
+        raiz.mkdir(parents=True, exist_ok=True)
+        try:
+            os.chmod(raiz, 0o755)
+        except OSError:
+            pass
+
+        t_ref = time.monotonic() if t_monotonic is None else float(t_monotonic)
+        desfase = self.cfg.desfase_ms if desfase_ms is None else float(desfase_ms)
+        t_objetivo = t_ref + (desfase / 1000.0)
+
+        # Idempotencia: si ya se guardaron evidencias para este UUID, no reescribirlas
+        existentes = sorted(raiz.glob(f"*/{eid}_*.jpg"), key=lambda p: _orden_etiqueta(p.name))
+        if existentes:
+            evidencias_prev: list[dict] = []
+            cuadros_prev: list[dict] = []
+            for ruta_archivo in existentes:
+                contenido = ruta_archivo.read_bytes()
+                sha = hashlib.sha256(contenido).hexdigest()
+                mtime = datetime.fromtimestamp(ruta_archivo.stat().st_mtime, tz=timezone.utc).isoformat()
+                rel = str(ruta_archivo.relative_to(raiz))
+                evidencias_prev.append({
+                    "tipo": "FOTO",
+                    "ruta": rel,
+                    "sha256": sha,
+                    "capturada_en": mtime,
+                })
+                cuadros_prev.append({
+                    "etiqueta": ruta_archivo.stem.split("_")[-1],
+                    "ruta": rel,
+                    "sha256": sha,
+                    "bytes": len(contenido),
+                })
+            return {
+                "evento_id": eid,
+                "idempotente": True,
+                "t_referencia": round(t_ref, 6),
+                "desfase_ms": desfase,
+                "t_objetivo": round(t_objetivo, 6),
+                "delta_central_ms": None,
+                "fuera_de_ventana": False,
+                "total_cuadros": len(evidencias_prev),
+                "evidencias": evidencias_prev,
+                "cuadros": cuadros_prev,
+            }
+
+        # Esperar brevemente hasta que entren los cuadros posteriores si t_objetivo acaba de ocurrir
+        limite_espera = time.monotonic() + esperar_posteriores_s
+        with self._cond_cuadro:
+            while not self._detener.is_set():
+                if self._buffer:
+                    idx_tmp = min(
+                        range(len(self._buffer)),
+                        key=lambda i: abs(self._buffer[i].t_monotonic - t_objetivo),
+                    )
+                    posteriores_disp = (len(self._buffer) - 1) - idx_tmp
+                    if posteriores_disp >= posteriores:
+                        break
+                    # Si el objetivo ya es claramente anterior al último cuadro, esperar solo si faltan posteriores recientes
+                    if self._buffer[-1].t_monotonic - t_objetivo > max(0.5, esperar_posteriores_s):
+                        break
+                if self._estado != "conectada":
+                    break
+                restante = limite_espera - time.monotonic()
+                if restante <= 0:
+                    break
+                self._cond_cuadro.wait(timeout=min(restante, 0.1))
+
+            instantanea = list(self._buffer)
+
+        if not instantanea:
+            raise RuntimeError("Sin cuadros disponibles en el búfer circular de cámara")
+
+        idx_central = min(
+            range(len(instantanea)),
+            key=lambda i: abs(instantanea[i].t_monotonic - t_objetivo),
+        )
+        cuadro_central = instantanea[idx_central]
+        delta_central_ms = round((cuadro_central.t_monotonic - t_objetivo) * 1000.0, 2)
+        fuera_de_ventana = abs(delta_central_ms) > 500.0
+
+        inicio = max(0, idx_central - anteriores)
+        fin = min(len(instantanea), idx_central + posteriores + 1)
+        # Ordenar poniendo t0 primero y luego vecinos por cercanía: t0, m1, p1, m2, p2
+        seleccion = [(i - idx_central, instantanea[i]) for i in range(inicio, fin)]
+        seleccion.sort(key=lambda item: (abs(item[0]), item[0]))
+
+        carpeta = raiz / cuadro_central.capturada_en.strftime("%Y-%m-%d")
+        carpeta.mkdir(parents=True, exist_ok=True)
+        try:
+            os.chmod(carpeta, 0o755)
+        except OSError:
+            pass
+
+        calidad = max(70, min(100, int(self.cfg.calidad_evidencia)))
+        evidencias: list[dict] = []
+        cuadros_meta: list[dict] = []
+
+        for offset, cuadro in seleccion:
+            etiqueta = _etiqueta_offset(offset)
+            ok_jpg, buf_jpg = cv2.imencode(
+                ".jpg", cuadro.frame_bgr, [int(cv2.IMWRITE_JPEG_QUALITY), calidad]
+            )
+            if not ok_jpg:
+                raise RuntimeError(f"No se pudo codificar el cuadro {etiqueta} a JPEG")
+            jpg_bytes = buf_jpg.tobytes()
+            sha = hashlib.sha256(jpg_bytes).hexdigest()
+
+            ruta_final = carpeta / f"{eid}_{etiqueta}.jpg"
+            ruta_tmp = carpeta / f".{eid}_{etiqueta}.jpg.tmp"
+            ruta_tmp.write_bytes(jpg_bytes)
+            os.chmod(ruta_tmp, 0o644)
+            os.replace(ruta_tmp, ruta_final)
+
+            rel = str(ruta_final.relative_to(raiz))
+            alto, ancho = cuadro.frame_bgr.shape[:2]
+            capturada_iso = cuadro.capturada_en.isoformat()
+            evidencias.append({
+                "tipo": "FOTO",
+                "ruta": rel,
+                "sha256": sha,
+                "capturada_en": capturada_iso,
+            })
+            cuadros_meta.append({
+                "etiqueta": etiqueta,
+                "offset": offset,
+                "delta_ms": round((cuadro.t_monotonic - t_objetivo) * 1000.0, 2),
+                "resolucion": f"{ancho}x{alto}",
+                "bytes": len(jpg_bytes),
+                "nitidez": _nitidez_rapida(cuadro.frame_bgr),
+                "ruta": rel,
+                "sha256": sha,
+                "capturada_en": capturada_iso,
+            })
+
+        log.info(
+            "Evidencia %s guardada (%d cuadro(s) 1080p, Δt0=%.1f ms, desfase=%.1f ms)",
+            eid[:8], len(evidencias), delta_central_ms, desfase,
+        )
+        return {
+            "evento_id": eid,
+            "idempotente": False,
+            "t_referencia": round(t_ref, 6),
+            "desfase_ms": desfase,
+            "t_objetivo": round(t_objetivo, 6),
+            "delta_central_ms": delta_central_ms,
+            "fuera_de_ventana": fuera_de_ventana,
+            "total_cuadros": len(evidencias),
+            "evidencias": evidencias,
+            "cuadros": cuadros_meta,
+        }
 
     def _marcar_sin_senal(self, mensaje: str, dispositivo: str | None = None) -> None:
         with self._cond_cuadro:
@@ -564,12 +779,145 @@ def _crear_manejador_control(servicio: ServicioCamara):
                 return
             self._responder(404, {"detail": "Ruta no encontrada"})
 
+        def do_POST(self) -> None:  # noqa: N802
+            if self.path.rstrip("/") != "/capturar":
+                self._responder(404, {"detail": "Ruta no encontrada"})
+                return
+            try:
+                longitud = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                self._responder(400, {"detail": "Content-Length inválido"})
+                return
+            if longitud < 0 or longitud > 64 * 1024:
+                self._responder(413, {"detail": "Cuerpo demasiado grande"})
+                return
+
+            carga: dict = {}
+            if longitud > 0:
+                try:
+                    carga = json.loads(self.rfile.read(longitud).decode("utf-8"))
+                    if not isinstance(carga, dict):
+                        raise ValueError("El cuerpo JSON debe ser un objeto")
+                except (ValueError, json.JSONDecodeError) as exc:
+                    self._responder(422, {"detail": f"JSON inválido: {exc}"})
+                    return
+
+            try:
+                res = servicio.capturar_ventana(
+                    evento_id=carga.get("evento_id"),
+                    t_monotonic=carga.get("t_monotonic"),
+                    desfase_ms=carga.get("desfase_ms"),
+                    anteriores=int(carga.get("anteriores", 2)),
+                    posteriores=int(carga.get("posteriores", 2)),
+                    esperar_posteriores_s=float(carga.get("esperar_posteriores_s", 0.35)),
+                )
+            except ValueError as exc:
+                self._responder(422, {"detail": str(exc)})
+                return
+            except RuntimeError as exc:
+                self._responder(503, {"detail": str(exc)})
+                return
+            except Exception as exc:
+                log.exception("Error inesperado al capturar cuadros de evidencia")
+                self._responder(500, {"detail": f"Error interno al capturar evidencia: {exc}"})
+                return
+
+            self._responder(200 if res.get("idempotente") else 201, res)
+
     return ManejadorControl
+
+
+def _llamar_json(url: str, metodo: str, cuerpo: dict | None = None, headers: dict | None = None) -> tuple[int, dict]:
+    datos = json.dumps(cuerpo).encode("utf-8") if cuerpo is not None else None
+    cabeceras = {"Content-Type": "application/json", **(headers or {})}
+    req = urllib.request.Request(url, data=datos, method=metodo, headers=cabeceras)
+    with urllib.request.urlopen(req, timeout=15) as r:
+        return r.status, json.loads(r.read().decode("utf-8"))
+
+
+def _ejecutar_prueba_captura(args: argparse.Namespace) -> None:
+    """Solicita 5 cuadros al servicio activo en 127.0.0.1 (nunca abre /dev/videoN por segunda vez)."""
+    url_local = f"http://127.0.0.1:{args.control_puerto}/capturar"
+    solicitud: dict = {
+        "t_monotonic": time.monotonic(),
+        "desfase_ms": args.desfase_ms,
+        "anteriores": 2,
+        "posteriores": 2,
+    }
+    try:
+        codigo, res = _llamar_json(url_local, "POST", solicitud)
+    except urllib.error.HTTPError as exc:
+        raise SystemExit(f"✗ Captura rechazada ({exc.code}): {exc.read().decode('utf-8', errors='ignore')}") from exc
+    except urllib.error.URLError as exc:
+        raise SystemExit(
+            f"✗ No se pudo conectar a {url_local} ({exc.reason}).\n"
+            "  Asegúrate de que 'python3 agente/camara.py' esté ejecutándose."
+        ) from exc
+
+    print(f"✓ Captura {res['evento_id'][:8]} ({codigo}): {res['total_cuadros']} cuadro(s), Δt0={res['delta_central_ms']} ms")
+    for c in res.get("cuadros", []):
+        print(
+            f"  - {c['etiqueta']:<3} {c.get('resolucion', '?'):<9} nitidez={c.get('nitidez', '?'):<6} "
+            f"Δ={c.get('delta_ms', '?')} ms  {c['ruta']}"
+        )
+
+    if not args.registrar_evento:
+        return
+
+    clave = _leer_clave_api()
+    cab = {"X-Api-Key": clave}
+    api = args.api.rstrip("/")
+    if args.sesion:
+        sesion_id = args.sesion
+        _, sesiones = _llamar_json(f"{api}/api/sesiones", "GET", headers=cab)
+        sesion = next((s for s in sesiones if s["id"] == sesion_id), None)
+        if sesion is None:
+            raise SystemExit(f"✗ Sesión #{sesion_id} no encontrada")
+        distancia_m = float(sesion["distancia_m"])
+        limite_kmh = float(sesion["limite_kmh"])
+        incertidumbre_kmh = float(sesion["incertidumbre_kmh"])
+    else:
+        distancia_m, limite_kmh, incertidumbre_kmh = 3.0, 40.0, 1.0
+        _, sesion = _llamar_json(
+            f"{api}/api/sesiones",
+            "POST",
+            {
+                "ubicacion": "Prueba de cámara (CelularARGOS · 5 cuadros)",
+                "distancia_m": distancia_m,
+                "limite_kmh": limite_kmh,
+                "incertidumbre_kmh": incertidumbre_kmh,
+                "latencia_camara_ms": args.desfase_ms,
+            },
+            headers=cab,
+        )
+        sesion_id = int(sesion["id"])
+        print(f"→ Sesión de captura #{sesion_id} creada")
+
+    vel_prueba = limite_kmh + incertidumbre_kmh + 15.0
+    t1_us = int(time.monotonic() * 1_000_000)
+    t2_us = t1_us + round(distancia_m / (vel_prueba / 3.6) * 1_000_000)
+    evento_payload = {
+        "id": res["evento_id"],
+        "sesion_id": sesion_id,
+        "t1_us": t1_us,
+        "t2_us": t2_us,
+        "ocurrido_en": res["evidencias"][0]["capturada_en"],
+        "duracion_corte_ms": 220.0,
+        "evidencias": res["evidencias"],
+    }
+    raiz_ev = Path(args.evidencias).resolve()
+    sidecar = (raiz_ev / res["evidencias"][0]["ruta"]).with_suffix(".json")
+    sidecar.write_text(json.dumps(evento_payload, indent=2), encoding="utf-8")
+
+    _, creado = _llamar_json(f"{api}/api/eventos", "POST", evento_payload, headers=cab)
+    sidecar.rename(sidecar.with_suffix(".enviado.json"))
+    print(f"✓ Evento {creado['id']} registrado ({creado['velocidad_kmh']} km/h → {creado['estado']}) con {len(res['evidencias'])} fotos")
 
 
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--api", default=_leer_env("API_URL", "http://127.0.0.1:8000"))
+    p.add_argument("--evidencias", default=_leer_env("EVIDENCIAS_DIR", str(RAIZ_REPO / "data" / "evidencias")))
     p.add_argument("--etiqueta", default=_leer_env("CAMARA_ETIQUETA", "CelularARGOS"))
     p.add_argument("--dispositivo", default=_leer_env("CAMARA_DISPOSITIVO", ""))
     p.add_argument("--ancho", type=int, default=int(_leer_env("CAMARA_ANCHO", "1920")))
@@ -579,10 +927,18 @@ def main() -> None:
     p.add_argument("--preview-alto", type=int, default=int(_leer_env("CAMARA_PREVIEW_ALTO", "360")))
     p.add_argument("--preview-fps", type=float, default=float(_leer_env("CAMARA_PREVIEW_FPS", "12")))
     p.add_argument("--preview-calidad", type=int, default=int(_leer_env("CAMARA_PREVIEW_CALIDAD", "75")))
+    p.add_argument("--calidad-evidencia", type=int, default=int(_leer_env("CAMARA_EVIDENCIA_CALIDAD", "95")))
     p.add_argument("--buffer-segundos", type=float, default=float(_leer_env("CAMARA_BUFFER_SEGUNDOS", "3.0")))
     p.add_argument("--desfase-ms", type=float, default=float(_leer_env("CAMARA_DESFASE_MS", "0")))
     p.add_argument("--control-puerto", type=int, default=int(_leer_env("CAMARA_CONTROL_PUERTO", "8090")))
+    p.add_argument("--probar-captura", action="store_true", help="Pide 5 cuadros al servicio activo en 127.0.0.1 y sale")
+    p.add_argument("--registrar-evento", action="store_true", help="Con --probar-captura, registra también un evento de prueba en el backend")
+    p.add_argument("--sesion", type=int, help="ID de sesión abierta para --registrar-evento")
     args = p.parse_args()
+
+    if args.probar_captura:
+        _ejecutar_prueba_captura(args)
+        return
 
     cfg = ConfigCamara(
         etiqueta=args.etiqueta,
@@ -599,6 +955,8 @@ def main() -> None:
         api_url=args.api,
         control_host="127.0.0.1",  # siempre local en la laptop
         control_puerto=args.control_puerto,
+        evidencias_dir=Path(args.evidencias).resolve(),
+        calidad_evidencia=args.calidad_evidencia,
         clave_api=_leer_clave_api(),
     )
 
@@ -607,7 +965,7 @@ def main() -> None:
 
     servidor = ThreadingHTTPServer((cfg.control_host, cfg.control_puerto), _crear_manejador_control(servicio))
     log.info(
-        "Control local de cámara en http://%s:%d/salud (backend=%s)",
+        "Control local de cámara en http://%s:%d (/salud, /capturar · backend=%s)",
         cfg.control_host, cfg.control_puerto, cfg.api_url,
     )
 

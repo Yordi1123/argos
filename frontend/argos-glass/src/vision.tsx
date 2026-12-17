@@ -159,6 +159,12 @@ export function TrazaAgente({
           {escena.fiabilidad_empirica != null && (
             <span>Fiabilidad memoria: <b>{(escena.fiabilidad_empirica * 100).toFixed(1)}%</b></span>
           )}
+          {escena.fotograma_seleccionado && (
+            <span>
+              Fotograma: <b>{escena.fotograma_seleccionado}</b>
+              {escena.fotogramas_totales ? ` (${escena.fotogramas_evaluados ?? 1}/${escena.fotogramas_totales})` : ''}
+            </span>
+          )}
         </div>
       )}
 

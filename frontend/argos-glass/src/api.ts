@@ -71,6 +71,9 @@ export interface EscenaVision {
   ambiguo?: boolean;
   fiabilidad_empirica?: number;
   placas_en_conflicto?: string[];
+  fotogramas_totales?: number;
+  fotogramas_evaluados?: number;
+  fotograma_seleccionado?: string;
 }
 
 export interface MemoriaVision {

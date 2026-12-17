@@ -194,13 +194,11 @@ a datos reales o elimínalo:
 - Dashboard: porcentajes de tendencia, sparklines, "Vehículos supervisados 1,284", "Tasa de cumplimiento 98.1 %"
   y las curvas de las pestañas HOY / SEMANA / MES (`CURVAS` en `pages.tsx`).
 - Reportes: los cuatro gráficos de barras y los porcentajes de tendencia de los KPI.
-- Dispositivos: el estado "Activo / Enlace estable" de cada equipo es fijo (no hay telemetría del agente).
-  La calibración sí viene de la sesión de captura.
-- Configuración: "CAM-01 · 1080p @ 30 FPS" fijo. La calibración y el conteo de evidencias son reales.
+- Dispositivos: los estados del ESP32 y barreras se muestran como *Sin conexión* hasta integrar el lector serial.
+  La cámara (`CelularARGOS` V4L2) y la calibración de sesión sí vienen de datos reales del backend.
+- Configuración: la cámara óptica, el desfase, la calibración de sesión y el conteo de evidencias son reales.
 - No volver a poner certificaciones (INACAL), normas (D.S.) ni cifrados (AES) que el sistema no tiene.
-- Monitoreo en tiempo real (decisión del equipo para demostraciones, sin rótulo en la UI): el video
-  `public/monitoreo.mp4` es una grabación en bucle y las lecturas del radar, cortes de barrera y "Vehículos
-  medidos" se generan en el navegador (`src/radar.ts`). Reemplazar por la telemetría del agente real.
-  "CAM-01", "30 FPS", "1080p" siguen fijos en el código.
+- Monitoreo en tiempo real: conectado al flujo real MJPEG (`640×360`) de `agente/camara.py` (`/api/camara/stream`)
+  y con el panel del radar mostrando honestamente *ESP32 sin conexión* hasta conectar el serial.
 - `index.css` importa Google Fonts: sin internet cae a la fuente del sistema. Debe servirse localmente.
-- `public/forest-bg.jpg` ya no se usa.
+- `public/forest-bg.jpg`, `public/monitoreo.mp4` y `public/monitoreo.webp` ya no se usan.
