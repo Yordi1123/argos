@@ -14,6 +14,7 @@ const DIAGNOSTICO_UI: Record<string, string> = {
   RECUPERADO_RESTAURACION_ROI: 'Recuperado · restauración de recorte',
   RECUPERADO_MULTIESCALA: 'Recuperado · búsqueda multiescala',
   RECUPERADO_FOTO_ALTERNATIVA: 'Recuperado · fotograma secundario',
+  RECUPERADO_OCR_ESCENA: 'Recuperado · detección de texto (DBNet+OCR)',
   LECTURA_PARCIAL: 'Lectura parcial',
   PLACA_ILEGIBLE: 'Placa localizada ilegible',
   AMBIGUEDAD_MULTIPLES_PLACAS: 'Ambigüedad · múltiples placas',
