@@ -10,6 +10,9 @@ Secciones por versión: **Agregado**, **Cambiado**, **Obsoleto**, **Eliminado**,
 ## [Sin publicar]
 
 ### Agregado
+- **Integración del microcontrolador ESP32 y barreras láser (`agente/esp32.py`, `backend/app/routers/esp32.py`, `docs/esp32.md`):**
+  - Servicio serial independiente en el host (115200 baudios, auto-detección `/dev/ttyUSB*`/`/dev/ttyACM*`, reconexión automática) compatible con firmware `v0.2` (`EV`, `DBG`, `INFO`, `FALLA`, más soporte automático a `CUT2`), manejo de desborde `micros()` 32-bit, modos `--modo maqueta|campo`, sincronización de sesión y enlace desacoplado con `POST 127.0.0.1:8090/capturar` (5 cuadros 1080p) y sidecars `.json` idempotentes.
+  - Endpoints `/api/esp32/{estado,lectura}` para telemetría en tiempo real en memoria (sin almacenar tránsito legal en PostgreSQL) conectados al velocímetro, historial de 16 lecturas reales, alertas de obstrucción/falla de Barrera 1 y 2 y tarjetas de *Dispositivos* / *Configuración*.
 - **Integración de cámara real (`agente/camara.py`, `scripts/camara.sh`, `backend/app/routers/camara.py`, `docs/camara.md`):**
   - Lector único V4L2 (`cv2.CAP_V4L2`) para cámara de celular vía `scrcpy` + `v4l2loopback`, resolviendo dinámicamente la etiqueta `CelularARGOS` en `/sys/class/video4linux/*/name` (bloqueando `/dev/video0` y `/dev/video1`) con reconexión automática ante caídas de señal.
   - Búfer circular en RAM de ~3 s a 1080p y punto de extensión local (`POST http://127.0.0.1:8090/capturar` y `ServicioCamara.capturar_ventana`) para persistir 5 cuadros (`t0 ± 2`) con escritura atómica y SHA-256 alrededor de `t_monotonic + desfase_camara_ms`, más modo CLI `--probar-captura [--registrar-evento]`.

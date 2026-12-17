@@ -44,6 +44,28 @@
   font-variant-numeric: tabular-nums;
 }
 
+.mon-bottom-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+/* Lectura real del ESP32 sobre el HUD de la cámara */
+.mon-camara .mon-radar-tag {
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+  color: #a7f3d0;
+  border-color: rgba(52, 211, 153, 0.45);
+}
+
+.mon-camara .mon-radar-tag.exceso {
+  color: #fecaca;
+  border-color: rgba(248, 113, 113, 0.65);
+  background: rgba(127, 29, 29, 0.62);
+}
+
 /* Pantalla de estado sin señal / pausa / desconexión */
 .mon-sin-senal-box {
   width: 100%;
@@ -150,6 +172,71 @@
 .mon-estado-alerta {
   color: #f59e0b;
   font-weight: 700;
+}
+
+.mon-estado-peligro {
+  color: #ef4444;
+  font-weight: 700;
+}
+
+.mon-aviso-captura {
+  margin: 10px 0 4px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(245, 158, 11, 0.4);
+  background: rgba(245, 158, 11, 0.1);
+  color: var(--text-main);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+/* Últimas 16 lecturas reales del ESP32 */
+.mon-historial-cab {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 16px;
+}
+
+.mon-historial-cab small {
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.mon-historial {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  height: 46px;
+  margin-top: 10px;
+}
+
+.mon-historial span {
+  flex: 1;
+  border-radius: 3px 3px 1px 1px;
+  background: rgba(16, 185, 129, 0.68);
+  transition: height 0.25s ease-out, background-color 0.2s ease-out;
+}
+
+.mon-historial span.exceso {
+  background: rgba(239, 68, 68, 0.85);
+}
+
+.mon-historial span.anomala {
+  background: rgba(245, 158, 11, 0.72);
+}
+
+.mon-historial span.vacia {
+  background: var(--pill-bg);
+}
+
+.mon-historial i {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-top: 1px dashed rgba(239, 68, 68, 0.6);
+  pointer-events: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

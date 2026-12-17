@@ -194,11 +194,10 @@ a datos reales o elimínalo:
 - Dashboard: porcentajes de tendencia, sparklines, "Vehículos supervisados 1,284", "Tasa de cumplimiento 98.1 %"
   y las curvas de las pestañas HOY / SEMANA / MES (`CURVAS` en `pages.tsx`).
 - Reportes: los cuatro gráficos de barras y los porcentajes de tendencia de los KPI.
-- Dispositivos: los estados del ESP32 y barreras se muestran como *Sin conexión* hasta integrar el lector serial.
-  La cámara (`CelularARGOS` V4L2) y la calibración de sesión sí vienen de datos reales del backend.
-- Configuración: la cámara óptica, el desfase, la calibración de sesión y el conteo de evidencias son reales.
+- Dispositivos: la cámara (`CelularARGOS` V4L2), el microcontrolador ESP32, las barreras láser y la calibración de sesión vienen de datos reales del backend (`/api/camara/estado`, `/api/esp32/estado`, `/api/sesiones`).
+- Configuración: la cámara óptica, el desfase, la calibración del ESP32/sesión y el conteo de evidencias son reales.
 - No volver a poner certificaciones (INACAL), normas (D.S.) ni cifrados (AES) que el sistema no tiene.
 - Monitoreo en tiempo real: conectado al flujo real MJPEG (`640×360`) de `agente/camara.py` (`/api/camara/stream`)
-  y con el panel del radar mostrando honestamente *ESP32 sin conexión* hasta conectar el serial.
+  y a la telemetría real del ESP32 (`/api/esp32/estado`: velocidad, historial de 16 cruces y estado/fallas de B1/B2).
 - `index.css` importa Google Fonts: sin internet cae a la fuente del sistema. Debe servirse localmente.
 - `public/forest-bg.jpg`, `public/monitoreo.mp4` y `public/monitoreo.webp` ya no se usan.

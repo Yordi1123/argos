@@ -115,6 +115,57 @@ export interface EstadoCamara {
   error: string | null;
 }
 
+export type EstadoBarrera = 'activa' | 'falla' | 'advertencia' | 'sin_conexion';
+export type EstadoLecturaEsp32 = 'OK' | 'REVERSO' | 'INCIERTO' | 'FUERA_RANGO' | 'INCOMPLETO';
+
+export interface ConfigFirmwareEsp32 {
+  distancia_m: number | null;
+  v_min_kmh: number | null;
+  v_max_kmh: number | null;
+  limite_kmh: number | null;
+  incertidumbre_kmh: number | null;
+  modo_dbg: boolean | null;
+}
+
+export interface LecturaEsp32 {
+  id_esp32: number;
+  estado: EstadoLecturaEsp32;
+  velocidad_kmh: number;
+  dt_us: number;
+  dur1_ms: number | null;
+  dur2_ms: number | null;
+  exceso: boolean;
+  evento_id: string | null;
+  captura_ok: boolean | null;
+  fuente_tiempo: 'cut2' | 'dur2' | 'ev' | null;
+  v_salida_kmh: number | null;
+  dif_pct: number | null;
+  l1_cm: number | null;
+  l2_cm: number | null;
+  ocurrido_en: string;
+}
+
+export interface EstadoEsp32 {
+  servicio_conectado: boolean;
+  estado: 'conectado' | 'sin_conexion' | 'falla' | 'iniciando';
+  puerto: string | null;
+  baudios: number;
+  firmware: string | null;
+  barrera1: EstadoBarrera;
+  barrera2: EstadoBarrera;
+  falla_activa: string | null;
+  sesion_id: number | null;
+  config_fw: ConfigFirmwareEsp32 | null;
+  vehiculos_medidos: number;
+  excesos_detectados: number;
+  descartados_d1: number;
+  errores_captura: number;
+  ultimo_error_captura: string | null;
+  ultima_lectura: LecturaEsp32 | null;
+  historial: LecturaEsp32[];
+  error: string | null;
+}
+
 export interface CajaDeteccion {
   x1: number;
   y1: number;
@@ -259,6 +310,9 @@ export const api = {
   // Cámara en vivo (servicio de captura local V4L2 → backend MJPEG)
   camaraEstado: (sondeo = false) => pedir<EstadoCamara>('/api/camara/estado', { sondeo }),
   urlStreamCamara: (marca?: number) => (marca ? `/api/camara/stream?t=${marca}` : '/api/camara/stream'),
+
+  // Telemetría en tiempo real del microcontrolador ESP32 y barreras láser
+  esp32Estado: (sondeo = false) => pedir<EstadoEsp32>('/api/esp32/estado', { sondeo }),
 };
 
 /** Qué puede hacer cada rol en el panel. La autorización real la aplica el backend; esto solo adapta la UI. */
@@ -308,6 +362,7 @@ export function aEvento(r: EventoResumen): TrafficEvent {
     date: fechaISO(d),
     dateLabel: fechaLarga(d),
     time: hora(d),
+    occurredAt: d.getTime(),
     speed: n1(r.velocidad_kmh),
     limit: n1(r.limite_kmh),
     plate,

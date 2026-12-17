@@ -322,7 +322,7 @@ export function Gauge({
   valor?: ReactNode;
   sub?: string;
 }) {
-  const max = Math.max(80, limit * 2);
+  const max = limit < 10 ? Math.max(10, limit * 5) : Math.max(80, limit * 2);
   const k = Math.min(1, Math.max(0, speed / max));
   const arcLength = Math.PI * 96;
   const isOver = speed > limit;

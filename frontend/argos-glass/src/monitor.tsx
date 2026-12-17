@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { api, hora, type EstadoCamara } from './api';
+import { api, hora, type EstadoCamara, type LecturaEsp32 } from './api';
 import { Icon } from './components';
 import { useInterval } from './hooks';
 import './monitor.css';
@@ -10,11 +10,15 @@ export function CamaraEnVivo({
   estado,
   cargando,
   onRefrescar,
+  ultimaLectura,
+  esp32Conectado = false,
 }: {
   pausado: boolean;
   estado: EstadoCamara | null;
   cargando: boolean;
   onRefrescar: () => void;
+  ultimaLectura?: LecturaEsp32 | null;
+  esp32Conectado?: boolean;
 }) {
   const [ahora, setAhora] = useState(() => new Date());
   const [intento, setIntento] = useState(1);
@@ -142,10 +146,47 @@ export function CamaraEnVivo({
             ? `${estado.resolucion_preview ?? '640x360'} · ${estado.fps_preview.toFixed(1)} FPS (vista previa)`
             : 'Vista previa inactiva'}
         </div>
-        <div className="glass-tag mon-espectadores-tag">
-          Espectadores {espectadoresTxt}
+        <div className="mon-bottom-right">
+          {esp32Conectado && ultimaLectura && ultimaLectura.estado === 'OK' && (
+            <div
+              key={ultimaLectura.id_esp32}
+              className={`glass-tag mon-radar-tag ${ultimaLectura.exceso ? 'exceso' : ''}`}
+            >
+              RADAR {ultimaLectura.velocidad_kmh.toFixed(1)} km/h
+            </div>
+          )}
+          <div className="glass-tag mon-espectadores-tag">
+            Espectadores {espectadoresTxt}
+          </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** Últimas 16 lecturas reales del ESP32 como barras: rojas las que superan el límite. */
+export function HistorialLecturas({ lecturas, limite }: { lecturas: LecturaEsp32[]; limite: number }) {
+  const velocidades = lecturas.map((l) => l.velocidad_kmh);
+  const max = Math.max(limite * 1.6, limite < 10 ? 5 : 10, ...velocidades);
+  return (
+    <div className="mon-historial" aria-label="Últimas lecturas reales del ESP32">
+      {Array.from({ length: 16 }, (_, i) => lecturas[lecturas.length - 16 + i]).map((item, i) => {
+        if (!item) {
+          return <span key={i} className="vacia" style={{ height: '8%' }} />;
+        }
+        const cls = item.estado !== 'OK' ? 'anomala' : item.exceso ? 'exceso' : '';
+        const h = Math.max(10, Math.min(100, (item.velocidad_kmh / max) * 100));
+        const hTexto = hora(new Date(item.ocurrido_en));
+        return (
+          <span
+            key={`${item.id_esp32}-${i}`}
+            className={cls}
+            style={{ height: `${h}%` }}
+            title={`#${item.id_esp32} · ${item.velocidad_kmh.toFixed(1)} km/h · ${item.estado} · ${hTexto}`}
+          />
+        );
+      })}
+      <i style={{ bottom: `${Math.min(95, (limite / max) * 100)}%` }} />
     </div>
   );
 }

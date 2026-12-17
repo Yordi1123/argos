@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { LIMIT, STATES, type EventState, type Page, type TrafficEvent } from './data';
 import {
-  api, puede, REVISABLES,
-  type Auditoria, type EstadoCamara, type EventoDetalle, type Sesion, type SesionCaptura,
+  api, hora, puede, REVISABLES,
+  type Auditoria, type EstadoBarrera, type EstadoCamara, type EstadoEsp32,
+  type EventoDetalle, type Sesion, type SesionCaptura,
 } from './api';
 import { cuandoFue, resumenParaRol, tituloSaludo } from './saludo';
 import { useCountUp, useInterval } from './hooks';
 import { AuditTimeline, Badge, Bars, Camera, EventTable, Gauge, Glass, Heading, Icon, ModernAreaChart, PlateTag, Road, Sparkline, TrendPill } from './components';
 import { PanelVision, TrazaAgente } from './vision';
-import { CamaraEnVivo } from './monitor';
+import { CamaraEnVivo, HistorialLecturas } from './monitor';
 
 export interface Ctx {
   events: TrafficEvent[];
@@ -519,14 +520,37 @@ export function DeteccionPlacas({ c }: { c: Ctx }) {
   );
 }
 
+const ESTADO_LECTURA_UI: Record<string, string> = {
+  REVERSO: 'Sentido contrario (Reverso)',
+  INCIERTO: 'Corte múltiple (Incierto)',
+  FUERA_RANGO: 'Velocidad fuera de rango',
+  INCOMPLETO: 'Cruce incompleto',
+};
+
+function textoBarrera(b: EstadoBarrera): { texto: string; clase: string } {
+  switch (b) {
+    case 'activa': return { texto: '● Activa', clase: 'tick' };
+    case 'falla': return { texto: '● Falla / Obstruida', clase: 'mon-estado-peligro' };
+    case 'advertencia': return { texto: '● Haz cortado', clase: 'mon-estado-alerta' };
+    default: return { texto: '● Sin conexión', clase: 'mon-estado-offline' };
+  }
+}
+
 /* ---------------- Monitor en Vivo ---------------- */
 export function Monitor({ c }: { c: Ctx }) {
   const s = useSesionCaptura();
   const cam = useEstadoCamara(true);
+  const esp = useEstadoEsp32(true, 1000);
   const ev = c.events[c.selected] ?? c.events[0];
   const d = ev && c.detail?.id === ev.id ? c.detail : null;
-  const limite = s ? Number(s.limite_kmh) : (ev?.limit ?? LIMIT);
-  const distancia = s ? Number(s.distancia_m) : (d ? Number(d.distancia_m) : null);
+
+  const estadoEsp = esp.estado;
+  const espConectado = estadoEsp?.servicio_conectado === true && (estadoEsp.estado === 'conectado' || estadoEsp.estado === 'falla');
+  const espFalla = estadoEsp?.servicio_conectado === true && estadoEsp.estado === 'falla';
+  const cfgFw = estadoEsp?.config_fw ?? null;
+
+  const limite = cfgFw?.limite_kmh ?? (s ? Number(s.limite_kmh) : (ev?.limit ?? LIMIT));
+  const distancia = cfgFw?.distancia_m ?? (s ? Number(s.distancia_m) : (d ? Number(d.distancia_m) : null));
   const ubicacion = s?.ubicacion ?? d?.ubicacion ?? 'Estación local · sin sesión de captura abierta';
 
   const estadoCam = cam.estado;
@@ -537,6 +561,20 @@ export function Monitor({ c }: { c: Ctx }) {
     : estadoCam?.servicio_conectado
       ? 'Sin señal de cámara'
       : 'Captura desconectada';
+
+  const ultima = estadoEsp?.ultima_lectura ?? null;
+  const tieneVel = espConectado && ultima != null && ultima.velocidad_kmh > 0;
+  const velActual = tieneVel ? ultima.velocidad_kmh : 0;
+  const subGauge = !espConectado
+    ? 'ESP32 sin conexión'
+    : espFalla
+      ? `Falla de barrera (${estadoEsp.falla_activa ?? 'haz obstruido'})`
+      : ultima
+        ? `Último cruce #${ultima.id_esp32} · ${hora(new Date(ultima.ocurrido_en))}`
+        : `Esperando cruce · ${estadoEsp.puerto ?? 'USB'}`;
+
+  const b1 = textoBarrera(estadoEsp?.barrera1 ?? 'sin_conexion');
+  const b2 = textoBarrera(estadoEsp?.barrera2 ?? 'sin_conexion');
 
   return (
     <>
@@ -561,6 +599,8 @@ export function Monitor({ c }: { c: Ctx }) {
             estado={estadoCam}
             cargando={cam.cargando}
             onRefrescar={cam.refrescar}
+            ultimaLectura={ultima}
+            esp32Conectado={espConectado}
           />
           <div className="statlist">
             <div>
@@ -585,34 +625,77 @@ export function Monitor({ c }: { c: Ctx }) {
         <Glass className="mon-radar">
           <div className="card-top-row">
             <h2>Lectura de Radar</h2>
-            <span className="badge-pill discard"><span className="b-dot" />ESP32 sin conexión</span>
+            {espFalla ? (
+              <span className="badge-pill alert"><span className="b-dot" />Falla {estadoEsp.falla_activa ?? 'barrera'}</span>
+            ) : espConectado ? (
+              <span className="badge-pill valid">
+                <span className="b-dot" />ESP32{estadoEsp.firmware ? ` v${estadoEsp.firmware}` : ' en línea'}
+              </span>
+            ) : (
+              <span className="badge-pill discard"><span className="b-dot" />ESP32 sin conexión</span>
+            )}
           </div>
 
-          <Gauge speed={0} limit={limite} valor="—" sub="ESP32 sin conexión" />
+          <Gauge speed={velActual} limit={limite} valor={tieneVel ? velActual.toFixed(1) : '—'} sub={subGauge} />
 
           <div className="mon-estado">
-            <span className="badge-pill discard"><span className="b-dot" />Sin telemetría de velocidad</span>
+            {espFalla ? (
+              <span className="badge-pill alert">Haz obstruido o desalineado ({estadoEsp.falla_activa})</span>
+            ) : !espConectado ? (
+              <span className="badge-pill discard"><span className="b-dot" />Sin telemetría de velocidad</span>
+            ) : !ultima ? (
+              <span className="badge-pill valid"><span className="b-dot" />En espera de paso vehicular</span>
+            ) : ultima.estado !== 'OK' ? (
+              <span className="badge-pill pending"><span className="b-dot" />{ESTADO_LECTURA_UI[ultima.estado] ?? ultima.estado}</span>
+            ) : ultima.exceso ? (
+              <span className="badge-pill alert">+{(ultima.velocidad_kmh - limite).toFixed(1)} km/h sobre el límite</span>
+            ) : (
+              <span className="badge-pill valid"><span className="b-dot" />Dentro del límite</span>
+            )}
           </div>
 
           <div className="statlist">
             <div><small>Límite Vial</small><b>{limite} km/h</b></div>
             <div><small>Distancia Barreras</small><b>{distancia != null ? `${distancia.toFixed(2)} m` : '—'}</b></div>
-            <div><small>Sensor ESP32</small><b className="mon-estado-offline">Sin conexión</b></div>
-            <div><small>Espectadores en vivo</small><b>{estadoCam ? `${estadoCam.espectadores}/${estadoCam.max_espectadores}` : '—'}</b></div>
+            <div><small>Vehículos medidos</small><b>{espConectado ? estadoEsp.vehiculos_medidos : '—'}</b></div>
+            <div>
+              <small>Sensor ESP32</small>
+              {espConectado ? (
+                <b className="tick">{estadoEsp.puerto ?? 'Conectado'}</b>
+              ) : (
+                <b className="mon-estado-offline">Sin conexión</b>
+              )}
+            </div>
           </div>
 
-          <p className="mon-sin-conexion-nota">
-            El microcontrolador ESP32 aún no está conectado a esta estación. La cámara opera de forma independiente y las lecturas de barreras se activarán al enlazar el puerto serial.
-          </p>
+          {espConectado && estadoEsp.historial.length > 0 ? (
+            <>
+              <div className="mon-historial-cab">
+                <small>ÚLTIMAS LECTURAS REALES</small>
+                <small>límite {limite} km/h · {estadoEsp.excesos_detectados} excesos</small>
+              </div>
+              <HistorialLecturas lecturas={estadoEsp.historial} limite={limite} />
+            </>
+          ) : !espConectado ? (
+            <p className="mon-sin-conexion-nota">
+              {estadoEsp?.error ?? 'Ejecute python3 agente/esp32.py con el microcontrolador conectado por USB para activar la telemetría de velocidad y captura automática.'}
+            </p>
+          ) : null}
+
+          {espConectado && estadoEsp.ultimo_error_captura && (
+            <p className="mon-aviso-captura" role="status">
+              <b>Aviso de captura:</b> {estadoEsp.ultimo_error_captura}
+            </p>
+          )}
 
           <hr />
           <div className="checkrow">
             <span>Barrera Fotoeléctrica 1</span>
-            <span className="mon-estado-offline">● Sin conexión</span>
+            <span className={b1.clase}>{b1.texto}</span>
           </div>
           <div className="checkrow">
             <span>Barrera Fotoeléctrica 2</span>
-            <span className="mon-estado-offline">● Sin conexión</span>
+            <span className={b2.clase}>{b2.texto}</span>
           </div>
           <div className="checkrow">
             <span>Cámara {estadoCam?.etiqueta ?? 'CelularARGOS'}</span>
@@ -1005,6 +1088,24 @@ function useEstadoCamara(activo = true) {
   return { estado, cargando, refrescar: () => { void consultar(true); } };
 }
 
+/** Estado real del microcontrolador ESP32 y barreras láser reportado por el servicio serial. */
+function useEstadoEsp32(activo = true, intervaloMs = 1500) {
+  const [estado, setEstado] = useState<EstadoEsp32 | null>(null);
+
+  const consultar = useCallback(async (sondeo = true) => {
+    try {
+      const e = await api.esp32Estado(sondeo);
+      setEstado(e);
+    } catch {
+      // Si la sesión expiró lo maneja api.ts; fallos transitorios no rompen la vista
+    }
+  }, []);
+
+  useInterval(() => { void consultar(true); }, intervaloMs, activo, true);
+
+  return { estado };
+}
+
 /** Sesión de captura más reciente (la abierta si existe): su calibración es la que usa el backend. */
 function useSesionCaptura() {
   const [s, setS] = useState<SesionCaptura | null>(null);
@@ -1019,51 +1120,65 @@ function useSesionCaptura() {
 }
 const fechaCorta = (iso: string) => new Date(iso).toLocaleString('es-PE', { timeZone: 'America/Lima', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
 
+function tarjetaBarrera(estado: EstadoBarrera) {
+  if (estado === 'activa') return { badge: 'valid', status: 'Activa', pie: 'Haz láser alineado', tag: 'ACTIVO' };
+  if (estado === 'falla') return { badge: 'alert', status: 'Falla', pie: 'Haz obstruido > 2 s', tag: 'FALLA' };
+  if (estado === 'advertencia') return { badge: 'pending', status: 'Advertencia', pie: 'Haz cortado al iniciar', tag: 'REVISAR' };
+  return { badge: 'discard', status: 'Sin conexión', pie: 'Depende de ESP32', tag: 'OFFLINE' };
+}
+
 /* ---------------- Dispositivos ---------------- */
 export function Devices() {
   const s = useSesionCaptura();
   const cam = useEstadoCamara(true);
+  const esp = useEstadoEsp32(true, 3000);
   const estadoCam = cam.estado;
+  const estadoEsp = esp.estado;
   const camConectada = estadoCam?.servicio_conectado === true && estadoCam.estado === 'conectada';
   const camBadge = camConectada ? 'valid' : estadoCam?.servicio_conectado ? 'pending' : 'discard';
   const camStatus = camConectada ? 'Conectada' : estadoCam?.servicio_conectado ? 'Sin señal' : 'Desconectada';
+
+  const espActivo = estadoEsp?.servicio_conectado === true && (estadoEsp.estado === 'conectado' || estadoEsp.estado === 'falla');
+  const espFalla = estadoEsp?.servicio_conectado === true && estadoEsp.estado === 'falla';
+  const b1 = tarjetaBarrera(estadoEsp?.barrera1 ?? 'sin_conexion');
+  const b2 = tarjetaBarrera(estadoEsp?.barrera2 ?? 'sin_conexion');
 
   const devs = [
     {
       name: 'Microcontrolador ESP32',
       icon: 'cpu',
-      badge: 'discard',
-      status: 'Sin conexión',
+      badge: espFalla ? 'alert' : espActivo ? 'valid' : 'discard',
+      status: espFalla ? 'Falla' : espActivo ? (estadoEsp.firmware ? `FW v${estadoEsp.firmware}` : 'Conectado') : 'Sin conexión',
       enlace: 'USB Serial',
       res: '1 µs',
       funcion: 'Tiempos t1 · t2',
-      conexion: 'Pendiente de conexión',
-      pie: 'Esperando enlace serial',
-      etiquetaPie: 'OFFLINE',
+      conexion: estadoEsp?.puerto ? `${estadoEsp.puerto} · ${estadoEsp.baudios} bps` : 'Pendiente de conexión',
+      pie: espActivo ? `${estadoEsp.vehiculos_medidos} cruces · ${estadoEsp.excesos_detectados} excesos` : (estadoEsp?.error ?? 'Esperando enlace serial'),
+      etiquetaPie: espFalla ? 'FALLA' : espActivo ? 'ACTIVO' : 'OFFLINE',
     },
     {
       name: 'Barrera Fotoeléctrica 1',
       icon: 'monitor',
-      badge: 'discard',
-      status: 'Sin conexión',
-      enlace: 'GPIO',
+      badge: b1.badge,
+      status: b1.status,
+      enlace: 'GPIO 18',
       res: '1 µs',
       funcion: 'Inicio (t1)',
       conexion: 'ESP32',
-      pie: 'Depende de ESP32',
-      etiquetaPie: 'OFFLINE',
+      pie: b1.pie,
+      etiquetaPie: b1.tag,
     },
     {
       name: 'Barrera Fotoeléctrica 2',
       icon: 'monitor',
-      badge: 'discard',
-      status: 'Sin conexión',
-      enlace: 'GPIO',
+      badge: b2.badge,
+      status: b2.status,
+      enlace: 'GPIO 19',
       res: '1 µs',
       funcion: 'Fin (t2) + LED GPIO 23',
       conexion: 'ESP32',
-      pie: 'Depende de ESP32',
-      etiquetaPie: 'OFFLINE',
+      pie: b2.pie,
+      etiquetaPie: b2.tag,
     },
     {
       name: `Cámara ${estadoCam?.etiqueta ?? 'CelularARGOS'}`,
@@ -1143,26 +1258,37 @@ export function Settings({ c }: { c: Ctx }) {
   const [confirm, setConfirm] = useState(false);
   const s = useSesionCaptura();
   const cam = useEstadoCamara(true);
+  const esp = useEstadoEsp32(true, 3000);
   const estadoCam = cam.estado;
+  const estadoEsp = esp.estado;
   const camConectada = estadoCam?.servicio_conectado === true && estadoCam.estado === 'conectada';
+  const cfgFw = estadoEsp?.servicio_conectado ? estadoEsp.config_fw : null;
+  const desfaseDistancia = cfgFw?.distancia_m != null && s != null
+    && Math.abs(cfgFw.distancia_m - Number(s.distancia_m)) > 0.005;
   const conFoto = c.events.filter((e) => e.photoId != null).length;
 
   const params = [
     {
       title: 'Distancia entre barreras',
       sub: 'Separación calibrada entre barreras ópticas',
-      val: s ? Number(s.distancia_m).toFixed(2) : '—',
+      val: cfgFw?.distancia_m != null ? cfgFw.distancia_m.toFixed(2) : (s ? Number(s.distancia_m).toFixed(2) : '—'),
       unit: 'metros',
-      precision: s ? 'Medida en campo' : 'Sin sesión de captura',
+      precision: desfaseDistancia
+        ? `ESP32 (${cfgFw.distancia_m?.toFixed(2)} m) ≠ Sesión #${s.id} (${Number(s.distancia_m).toFixed(2)} m)`
+        : cfgFw?.distancia_m != null
+          ? `ESP32 ${cfgFw.distancia_m < 1 ? 'maqueta' : 'campo'} · FW v${estadoEsp?.firmware ?? '—'}`
+          : s
+            ? 'Medida en campo'
+            : 'Sin sesión de captura',
       icon: 'device',
-      status: s ? `Sesión #${s.id}` : '—',
+      status: desfaseDistancia ? 'Revisar' : s ? `Sesión #${s.id}` : '—',
     },
     {
       title: 'Límite de velocidad en tramo',
       sub: 'Velocidad máxima permitida en el tramo',
-      val: s ? String(Number(s.limite_kmh)) : String(LIMIT),
+      val: cfgFw?.limite_kmh != null ? String(cfgFw.limite_kmh) : (s ? String(Number(s.limite_kmh)) : String(LIMIT)),
       unit: 'km/h',
-      precision: 'Definido por sesión',
+      precision: cfgFw?.limite_kmh != null ? `Sincronizado con ESP32 (VMIN ${cfgFw.v_min_kmh ?? 0} km/h)` : 'Definido por sesión',
       icon: 'speedometer',
       status: 'Configurado',
     },
