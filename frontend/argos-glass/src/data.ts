@@ -14,6 +14,8 @@ export interface TrafficEvent {
   date: string;
   dateLabel: string;
   time: string;
+  /** Timestamp epoch en ms (`ocurrido_en`) para ordenar los eventos más recientes primero. */
+  occurredAt: number;
   speed: number;
   limit: number;
   plate: string;
@@ -66,7 +68,7 @@ export function permitida(p: Page, rol?: Rol): boolean {
 
 /** Vehículo ilustrativo para la pantalla de acceso (no muestra evidencia real antes de ingresar). */
 export const DEMO_EVENT: TrafficEvent = {
-  id: 'demo', shortId: 'ARG-DEMO', date: '', dateLabel: '', time: '', speed: 0, limit: LIMIT,
+  id: 'demo', shortId: 'ARG-DEMO', date: '', dateLabel: '', time: '', occurredAt: 0, speed: 0, limit: LIMIT,
   plate: 'ARG-000', originalPlate: 'ARG-000', confidence: 0, state: 'Pendiente', estado: 'EN_REVISION',
   priority: null, modelVersion: null, photoId: null, reason: null, history: [],
 };

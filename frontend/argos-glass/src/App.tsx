@@ -58,9 +58,12 @@ export default function App() {
     return window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
   });
 
-  // Orden: por defecto el del backend (prioridad D2); el usuario puede ordenar por velocidad.
+  // Orden de listas: por defecto los más recientes primero (`occurredAt DESC`);
+  // la cola de revisión (`selectedId`) sigue priorizando por puntaje D2 del backend (`raw`).
   const events = useMemo(
-    () => (sort ? [...raw].sort((a, b) => (sort === 'asc' ? a.speed - b.speed : b.speed - a.speed)) : raw),
+    () => [...raw].sort((a, b) => (
+      sort ? (sort === 'asc' ? a.speed - b.speed : b.speed - a.speed) : b.occurredAt - a.occurredAt
+    )),
     [raw, sort],
   );
   // Sin selección explícita: el evento revisable de mayor prioridad D2 (el backend ya los ordena así).

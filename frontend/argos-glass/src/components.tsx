@@ -311,8 +311,18 @@ export function ModernAreaChart({ puntos = PUNTOS_HOY, alto = 230, ajustar = fal
   );
 }
 
-export function Gauge({ speed = 58, limit = LIMIT, valor }: { speed?: number; limit?: number; valor?: ReactNode }) {
-  const max = Math.max(80, limit * 2);
+export function Gauge({
+  speed = 58,
+  limit = LIMIT,
+  valor,
+  sub = 'Punto de Control Av. Pacífico',
+}: {
+  speed?: number;
+  limit?: number;
+  valor?: ReactNode;
+  sub?: string;
+}) {
+  const max = limit < 10 ? Math.max(10, limit * 5) : Math.max(80, limit * 2);
   const k = Math.min(1, Math.max(0, speed / max));
   const arcLength = Math.PI * 96;
   const isOver = speed > limit;
@@ -347,7 +357,7 @@ export function Gauge({ speed = 58, limit = LIMIT, valor }: { speed?: number; li
           <span className="g-unit">km/h</span>
         </div>
       </div>
-      <div className="g-sub">Punto de Control Av. Pacífico</div>
+      <div className="g-sub">{sub}</div>
     </div>
   );
 }

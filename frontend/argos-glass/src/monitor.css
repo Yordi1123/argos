@@ -1,53 +1,246 @@
-/* Monitoreo en tiempo real: cámara en vivo y radar */
+/* Monitoreo en tiempo real: cámara en vivo (MJPEG) y estado del radar ESP32 */
 
 .mon-video {
-  display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: #050b16;
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  background: #050b16;
 }
-.mon-camara .cam-top, .mon-camara .cam-bottom { z-index: 3; }
+
+.mon-camara .cam-top,
+.mon-camara .cam-bottom {
+  z-index: 3;
+}
+
 /* HUD sobre el video: fondo oscuro propio para leerse sobre cualquier imagen y en ambos temas */
-.mon-camara .glass-tag, .mon-camara .hud-pill {
-  background: rgba(4, 12, 24, 0.68); color: #e2e8f0; border-color: rgba(255, 255, 255, 0.18);
-  backdrop-filter: blur(8px); font-weight: 700;
+.mon-camara .glass-tag,
+.mon-camara .hud-pill {
+  background: rgba(4, 12, 24, 0.72);
+  color: #e2e8f0;
+  border-color: rgba(255, 255, 255, 0.18);
+  backdrop-filter: blur(8px);
+  font-weight: 700;
 }
-.mon-reloj { font-variant-numeric: tabular-nums; letter-spacing: 0.04em; }
-.live-dot.mon-detenido { animation: none; background: #94a3b8; box-shadow: none; }
 
-/* Lectura del radar sobre el video: aparece con cada vehículo */
+.mon-reloj {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+}
+
+.live-dot.mon-detenido {
+  animation: none;
+  background: #94a3b8;
+  box-shadow: none;
+}
+
+.live-dot.mon-sin-senal {
+  animation: none;
+  background: #ef4444;
+  box-shadow: 0 0 8px rgba(239, 68, 68, 0.65);
+}
+
+.mon-espectadores-tag {
+  font-variant-numeric: tabular-nums;
+}
+
+.mon-bottom-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+/* Lectura real del ESP32 sobre el HUD de la cámara */
 .mon-camara .mon-radar-tag {
-  font-variant-numeric: tabular-nums; font-weight: 800;
-  color: #a7f3d0; border-color: rgba(52, 211, 153, 0.45);
-  animation: mon-lectura 0.35s ease-out both;
-}
-.mon-camara .mon-radar-tag.exceso { color: #fecaca; border-color: rgba(248, 113, 113, 0.6); background: rgba(127, 29, 29, 0.55); }
-@keyframes mon-lectura {
-  from { opacity: 0; box-shadow: 0 0 0 0 rgba(103, 232, 249, 0.55); }
-  to { opacity: 1; box-shadow: 0 0 0 8px rgba(103, 232, 249, 0); }
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+  color: #a7f3d0;
+  border-color: rgba(52, 211, 153, 0.45);
 }
 
-/* Velocímetro: el arco y el número se desplazan hasta cada nueva lectura */
-.mon-radar .gauge-dial svg path:nth-of-type(2) { transition: stroke-dashoffset 0.6s cubic-bezier(0.22, 1, 0.36, 1); }
-.mon-radar .g-val-num { font-size: 44px; font-variant-numeric: tabular-nums; transition: color 0.3s ease-out; }
-.mon-estado { display: flex; justify-content: center; margin: 14px 0; min-height: 30px; }
-.mon-estado .badge-pill { animation: mon-aparecer 0.25s ease-out both; }
-@keyframes mon-aparecer { from { opacity: 0; } to { opacity: 1; } }
+.mon-camara .mon-radar-tag.exceso {
+  color: #fecaca;
+  border-color: rgba(248, 113, 113, 0.65);
+  background: rgba(127, 29, 29, 0.62);
+}
 
-/* Barreras: destellan al ser cortadas */
-.mon-barrera { color: var(--emerald); font-weight: 700; transition: color 0.12s ease-out; }
-.mon-barrera.corte { color: #f59e0b; text-shadow: 0 0 12px rgba(245, 158, 11, 0.55); transition-duration: 0s; }
-.v5-panel[data-theme='light'] .mon-barrera.corte { color: #b45309; text-shadow: none; }
+/* Pantalla de estado sin señal / pausa / desconexión */
+.mon-sin-senal-box {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: radial-gradient(circle at 50% 40%, rgba(15, 23, 42, 0.96), rgba(4, 10, 22, 0.99));
+  color: #e2e8f0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 56px 24px;
+  text-align: center;
+}
 
-/* Últimas lecturas */
+.mon-sin-senal-ico {
+  width: 46px;
+  height: 46px;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  background: rgba(148, 163, 184, 0.14);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  color: #94a3b8;
+}
+
+.mon-sin-senal-ico .icon-svg {
+  width: 22px;
+  height: 22px;
+}
+
+.mon-sin-senal-box strong {
+  font-size: 16px;
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.mon-sin-senal-box p {
+  margin: 0;
+  max-width: 440px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #94a3b8;
+}
+
+.mon-overlay-espera {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background: rgba(4, 10, 22, 0.72);
+  color: #e2e8f0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.mon-spinner {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid rgba(226, 232, 240, 0.25);
+  border-top-color: var(--accent);
+  animation: mon-giro 0.8s linear infinite;
+}
+
+@keyframes mon-giro {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Panel lateral del radar (ESP32 sin conexión) */
+.mon-radar .g-val-num {
+  font-size: 44px;
+  font-variant-numeric: tabular-nums;
+}
+
+.mon-estado {
+  display: flex;
+  justify-content: center;
+  margin: 14px 0;
+  min-height: 30px;
+}
+
+.mon-sin-conexion-nota {
+  margin: 14px 0 6px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px dashed var(--divider);
+  background: var(--pill-bg);
+  color: var(--text-sub);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.mon-estado-offline {
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.mon-estado-alerta {
+  color: #f59e0b;
+  font-weight: 700;
+}
+
+.mon-estado-peligro {
+  color: #ef4444;
+  font-weight: 700;
+}
+
+.mon-aviso-captura {
+  margin: 10px 0 4px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(245, 158, 11, 0.4);
+  background: rgba(245, 158, 11, 0.1);
+  color: var(--text-main);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+/* Últimas 16 lecturas reales del ESP32 */
+.mon-historial-cab {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 16px;
+}
+
+.mon-historial-cab small {
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 700;
+}
+
 .mon-historial {
-  position: relative; display: flex; align-items: flex-end; gap: 4px; height: 46px; margin-top: 14px;
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  height: 46px;
+  margin-top: 10px;
 }
+
 .mon-historial span {
-  flex: 1; border-radius: 3px 3px 1px 1px; background: rgba(16, 185, 129, 0.65);
-  transition: height 0.4s ease-out, background-color 0.3s ease-out;
+  flex: 1;
+  border-radius: 3px 3px 1px 1px;
+  background: rgba(16, 185, 129, 0.68);
+  transition: height 0.25s ease-out, background-color 0.2s ease-out;
 }
-.mon-historial span.exceso { background: rgba(239, 68, 68, 0.8); }
-.mon-historial span.vacia { background: var(--pill-bg); }
+
+.mon-historial span.exceso {
+  background: rgba(239, 68, 68, 0.85);
+}
+
+.mon-historial span.anomala {
+  background: rgba(245, 158, 11, 0.72);
+}
+
+.mon-historial span.vacia {
+  background: var(--pill-bg);
+}
+
 .mon-historial i {
-  position: absolute; left: 0; right: 0; border-top: 1px dashed rgba(239, 68, 68, 0.6); pointer-events: none;
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-top: 1px dashed rgba(239, 68, 68, 0.6);
+  pointer-events: none;
 }
-.mon-historial-cab { display: flex; justify-content: space-between; margin-top: 18px; }
-.mon-historial-cab small { color: var(--text-muted); font-size: 11px; font-weight: 700; }
+
+@media (prefers-reduced-motion: reduce) {
+  .mon-spinner {
+    animation: none;
+  }
+}

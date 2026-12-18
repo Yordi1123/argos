@@ -14,6 +14,7 @@ const DIAGNOSTICO_UI: Record<string, string> = {
   RECUPERADO_RESTAURACION_ROI: 'Recuperado · restauración de recorte',
   RECUPERADO_MULTIESCALA: 'Recuperado · búsqueda multiescala',
   RECUPERADO_FOTO_ALTERNATIVA: 'Recuperado · fotograma secundario',
+  RECUPERADO_OCR_ESCENA: 'Recuperado · detección de texto (DBNet+OCR)',
   LECTURA_PARCIAL: 'Lectura parcial',
   PLACA_ILEGIBLE: 'Placa localizada ilegible',
   AMBIGUEDAD_MULTIPLES_PLACAS: 'Ambigüedad · múltiples placas',
@@ -158,6 +159,12 @@ export function TrazaAgente({
           {escena.nitidez != null && <span>Nitidez: <b>{escena.nitidez}</b></span>}
           {escena.fiabilidad_empirica != null && (
             <span>Fiabilidad memoria: <b>{(escena.fiabilidad_empirica * 100).toFixed(1)}%</b></span>
+          )}
+          {escena.fotograma_seleccionado && (
+            <span>
+              Fotograma: <b>{escena.fotograma_seleccionado}</b>
+              {escena.fotogramas_totales ? ` (${escena.fotogramas_evaluados ?? 1}/${escena.fotogramas_totales})` : ''}
+            </span>
           )}
         </div>
       )}

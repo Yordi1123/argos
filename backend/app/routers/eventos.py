@@ -70,10 +70,13 @@ def registrar_evento(datos: EventoNuevo, response: Response,
         # La velocidad se recalcula aquí con la distancia calibrada de la sesión
         segundos = (datos.t2_us - datos.t1_us) / 1_000_000
         velocidad = round(float(sesion["distancia_m"]) / segundos * 3.6, 2)
-        umbral = float(sesion["limite_kmh"]) + float(sesion["incertidumbre_kmh"])
+        limite_sesion = float(sesion["limite_kmh"])
+        umbral = limite_sesion + float(sesion["incertidumbre_kmh"])
+        # En campo se mantiene 5 km/h; en maqueta (límite < 5 km/h) se ajusta al límite de la sesión
+        vel_min = max(0.2, min(VELOCIDAD_MIN, limite_sesion))
 
         motivo = datos.motivo_incierto
-        if not VELOCIDAD_MIN <= velocidad <= VELOCIDAD_MAX:
+        if not vel_min <= velocidad <= VELOCIDAD_MAX:
             motivo = motivo or f"Velocidad no plausible: {velocidad} km/h"
         elif velocidad <= umbral and not motivo:
             raise HTTPException(422, f"{velocidad} km/h no supera el umbral de {umbral} km/h")
@@ -127,7 +130,7 @@ def siguiente_en_cola(limite: int = Query(5, ge=1, le=50),
                ),
                actualizados AS (
                    UPDATE eventos e
-                   SET reservado_hasta = now() + interval '60 seconds'
+                   SET reservado_hasta = now() + interval '90 seconds'
                    FROM reclamados r
                    WHERE e.id = r.id
                    RETURNING e.id, e.sesion_id, e.velocidad_kmh, e.creado_en
@@ -292,7 +295,9 @@ def listar_eventos(
                                   ORDER BY id DESC LIMIT 1) rev ON TRUE
                WHERE (%(estado)s::estado_evento IS NULL OR e.estado = %(estado)s::estado_evento)
                  AND (%(sesion)s::int IS NULL OR e.sesion_id = %(sesion)s::int)
-               ORDER BY a.puntaje_utilidad DESC NULLS LAST, e.ocurrido_en DESC
+               ORDER BY (e.estado IN ('CONFIRMADO', 'DESCARTADO')) ASC,
+                        a.puntaje_utilidad DESC NULLS LAST,
+                        e.ocurrido_en DESC
                LIMIT %(limite)s OFFSET %(desp)s""",
             {"estado": estado, "sesion": sesion_id, "limite": limite, "desp": desplazamiento},
         ).fetchall()

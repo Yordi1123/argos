@@ -1,6 +1,7 @@
 # Secretos
 .env
 docs/ARGOS_Informe-producto_IIU.docx
+CLAUDE.md
 
 # Evidencias y respaldos (datos personales: nunca a git)
 data/evidencias/*
@@ -20,3 +21,5 @@ vision/modelos/*.onnx
 # Node
 node_modules/
 dist/
+
+

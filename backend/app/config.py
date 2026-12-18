@@ -6,6 +6,7 @@ class Config(BaseSettings):
     evidencias_dir: str = "/data/evidencias"
     cors_origenes: str = "http://localhost:8080"
     vision_url: str = "http://localhost:8001"
+    camara_max_espectadores: int = 2
 
     # Autenticación ------------------------------------------------------------
     # OAuth Client ID (tipo "Aplicación web") de Google Cloud. No es un secreto.

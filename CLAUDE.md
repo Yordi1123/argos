@@ -23,10 +23,20 @@ docker compose logs -f backend vision
 Exercise the pipeline without hardware (stdlib-only Python, runs on the host, not in Docker):
 
 ```bash
-python agente/simulador.py --eventos 8 --analizar   # creates a session, synthetic PNGs, events, simulated vision results
-python agente/simulador.py --foto <img|dir>         # real photos, analyzed by the vision service (don't add --analizar)
-python agente/simulador.py --reenviar               # resend pending .json sidecars
-python agente/simulador.py --sesion <id> --api http://localhost:8000
+python3 agente/simulador.py --eventos 8 --analizar  # creates a session, synthetic PNGs, events, simulated vision results
+python3 agente/simulador.py --foto <img|dir>        # real photos, analyzed by the vision service (don't add --analizar)
+python3 agente/simulador.py --reenviar              # resend pending .json sidecars
+python3 agente/simulador.py --sesion <id> --api http://localhost:8000
+```
+
+Operate with real hardware on the host (Ubuntu + `scrcpy` + `v4l2loopback` + ESP32 USB serial; see `docs/camara.md` and `docs/esp32.md`):
+
+```bash
+./scripts/camara.sh                                 # loads v4l2loopback (CelularARGOS), resolves /dev/videoN, starts scrcpy
+python3 agente/camara.py                            # single V4L2 reader (1080p ~3s ring buffer + on-demand 640x360 preview + 127.0.0.1:8090)
+python3 agente/camara.py --probar-captura --registrar-evento  # test 5-frame 1080p capture via 127.0.0.1:8090/capturar
+python3 agente/esp32.py --modo maqueta              # D=0.20 m, LIM=1 km/h, INC=0.1, VMIN=0 (or --modo campo for D=3.0 m, VMIN=5)
+python3 agente/esp32.py --listar-puertos            # list detected serial ports (/dev/ttyUSB*, /dev/ttyACM*)
 ```
 
 Backup (needs `.env` and running `db`): `./scripts/respaldo.sh [dest]` → `respaldos/argos_<timestamp>/` with pg_dump, evidence tarball, `SHA256SUMS`.
@@ -42,12 +52,18 @@ There is no test suite in the repo (no pytest/vitest configured).
 ## Architecture
 
 ```
-capture agent (host, USB serial + RTSP) ──writes──► data/evidencias/  ◄──read-only mount── backend (FastAPI :8000) ──► Postgres 16
-        └──────────────── POST /api/eventos ──────────────────────────────────────────────────┘        ▲
-                                                                          frontend (nginx :8080, proxies /api/ → backend:8000)
+agente/esp32.py (host, USB serial v0.2) ──POST :8090/capturar──► agente/camara.py (host, V4L2 CelularARGOS)
+        │ POST /api/eventos + /api/esp32/*                             │ writes 5 JPG 1080p + pushes 640x360 preview
+        ▼                                                              ▼
+backend (FastAPI :8000, mounts data/evidencias/:ro) ◄─────── data/evidencias/ ───────► vision (YOLOv11s + RapidOCR :8001)
+        │ SQL                                      ▲
+        ▼                                          │ /api/ (+ unbuffered /api/camara/stream)
+   Postgres 16                             frontend (nginx :8080)
 ```
 
-- The capture agent runs **outside Docker** (needs USB serial to the ESP32). `agente/simulador.py` is the reference contract for the real agent: save photo to `data/evidencias/` **first**, write a `.json` sidecar, then POST; the agent generates the event UUID so resends are idempotent (same ID → backend returns existing event with 200).
+- Capture agents run **outside Docker** on the host (need USB serial for ESP32 and exclusive V4L2 access to `CelularARGOS`, never `/dev/video0` or `/dev/video1`).
+  - `agente/camara.py` is the **single V4L2 reader** (`cv2.CAP_V4L2`, resolved via `/sys/class/video4linux/*/name`): keeps a ~3 s 1080p BGR circular buffer in RAM, pushes a single on-demand `640×360` JPEG stream to `POST /api/camara/ingesta` only while viewers > 0, and exposes `GET /salud` + `POST /capturar` strictly on `127.0.0.1:8090` to atomically save 5 frames (`t0, m1, p1, m2, p2`) with SHA-256 (`0644`).
+  - `agente/esp32.py` runs independently of the camera (camera failures never stop serial reading): parses firmware `v0.2` (`EV`, `DBG`, `INFO`, `FALLA`, plus forward-compatible `CUT2`), handles 32-bit `micros()` wrap-around, estimates B2 cut time (`CUT2` or `t_EV - dur2_us`), applies D1, writes `.json` sidecars before `POST /api/eventos` (idempotent UUID), and sends live telemetry to `/api/esp32/{estado,lectura}`.
 - The backend mounts evidence **read-only** and never modifies it. It verifies SHA-256 both at registration (422 on mismatch/missing file) and every time a file is served (`GET /api/evidencias/{id}/archivo` → 409 if tampered, 410 if gone). Paths are confined via `_ruta_segura` in `routers/eventos.py`.
 
 ### Backend (`backend/app/`)
@@ -56,16 +72,17 @@ capture agent (host, USB serial + RTSP) ──writes──► data/evidencias/  
 - **Every state change must go through `estados.cambiar_estado()`**, which locks the row (`FOR UPDATE`), validates against `TRANSICIONES`, updates, and writes an audit row. Other auditable actions call `db.auditar()`. The `auditoria` table has a trigger blocking UPDATE/DELETE — it is insert-only by design.
 - Event lifecycle: `EVIDENCIA_GUARDADA → EN_COLA → ANALIZADO → EN_REVISION → CONFIRMADO | DESCARTADO`; any non-final state can go to `INCIERTO`, which returns to human review. `CONFIRMADO`/`DESCARTADO` are terminal. The `estado_evento` Postgres enum in `db/init/01_esquema.sql` must stay in sync with `TRANSICIONES`.
 - Decision layers:
-  - **D1** (agent): only sends measurements above `limite + incertidumbre`. The backend **recalculates** speed from the session's calibrated `distancia_m` and `t1_us/t2_us`, rejecting (422) below threshold or marking `INCIERTO` if implausible (outside 5–200 km/h) or if the agent sent `motivo_incierto`.
-  - **D2** (backend, `POST /api/eventos/{id}/analisis`): priority score `0.6·confianza + 0.4·margen`, halved if the plate doesn't match `FORMATO_PLACA`. It only orders the review queue (`GET /api/eventos` sorts by `puntaje_utilidad`); it never decides. After `MAX_INTENTOS_ANALISIS` (3) failed attempts → `INCIERTO`.
-  - **Human review** (`POST /api/eventos/{id}/revision`): only users with role `REVISOR` or `ADMINISTRADOR`.
+  - **D1** (agent): only sends measurements above `limite + incertidumbre`. The backend **recalculates** speed from the session's calibrated `distancia_m` and `t1_us/t2_us`, rejecting (422) below threshold or marking `INCIERTO` if implausible (outside `vel_min–200 km/h`, where `vel_min = max(0.2, min(5.0, limite_sesion))` so field keeps 5 km/h while scale-model sessions `< 5 km/h` work) or if the agent sent `motivo_incierto`.
+  - **D2** (backend, `POST /api/eventos/{id}/analisis`): priority score `0.6·confianza + 0.4·margen`, halved if the plate doesn't match `FORMATO_PLACA`. It only orders the review queue (`GET /api/eventos` places pending states ahead of terminal `CONFIRMADO`/`DESCARTADO`, then sorts by `puntaje_utilidad DESC`); it never decides. After `MAX_INTENTOS_ANALISIS` (3) failed attempts (or `irrecuperable`/`ambiguo`) → `INCIERTO`. `GET /api/cola` uses `FOR UPDATE SKIP LOCKED` with a `90 s` lease (`reservado_hasta`).
+  - **Human review** (`POST /api/eventos/{id}/revision`): only users with role `REVISOR` or `ADMINISTRADOR`; confirming requires valid `ABC-123` plate (`FORMATO_PLACA_REVISION`).
+- **Live camera & ESP32 telemetry routers (`routers/camara.py`, `routers/esp32.py`)**: in-memory hubs (no DB writes for non-infringement traffic, Ley N.° 29733). `/api/camara/stream` enforces `CAMARA_MAX_ESPECTADORES` (default 2, `429` above limit) and revalidates user sessions in Postgres every 25 s via `auth.sesion_vigente()` without refreshing idle time. `nginx.conf` has a dedicated `location = /api/camara/stream` with `proxy_buffering off`.
 - **Auth (`app/auth.py`)**: every endpoint except `/api/salud` and `/api/auth/{config,google}` declares `Depends(requiere(*roles, tipo=...))`, which returns an `Actor`. People log in with email + password (`POST /api/auth/ingresar`; Argon2id hashes in `usuarios.contrasena_hash` via `app/contrasenas.py`; same generic error whether or not the account exists; 5 failures → 15 min lock). Admins create accounts and get a one-time temporary password; `debe_cambiar_contrasena` makes `requiere()` return 403 until the user changes it via `POST /api/auth/contrasena`. Emergency/first admin: `python -m app.cuentas admin|restablecer|listar`. Google login (`POST /api/auth/google`) is kept as a future option: 503 without `GOOGLE_CLIENT_ID`, and the panel shows its button as "Próximamente". Users are matched by `email_canonico` (Gmail ignores dots/`+tag`). Both methods get a server-side session (`sesiones_acceso`, SHA-256 of the token) in an `HttpOnly`/`SameSite=Strict` cookie, 8 h max / 30 min idle. Requests with header `X-Argos-Sondeo: 1` (panel polling) don't refresh idle time. Services use `X-Api-Key` (`claves_servicio`, managed with `python -m app.claves`). **Identity always comes from the `Actor`, never from the request body** (no `revisor_id`/`operador_id`/`X-Actor`); audit `actor` is `actor.etiqueta` (email or `servicio:<name>`).
 - When raising an `HTTPException` after writing audit rows (denied login, expired session), raise it **outside** `with transaccion()`, or the audit insert is rolled back.
 - Role changes/deactivation close the user's sessions (`cerrar_sesiones_de`). The "at least one active admin" check locks the target plus all admins in one `ORDER BY id FOR UPDATE` query to avoid races and deadlocks.
 - No users are seeded. At startup the backend only logs a warning if no active admin has a password; the first admin is created with `docker compose exec backend python -m app.cuentas admin <email> "<Name>"`.
 - Schema changes for existing databases go in a new idempotent `db/init/NN_*.sql` (applied manually with `psql -f` on existing volumes; automatically on fresh ones).
-- Config via `pydantic-settings` (`config.py`): `DATABASE_URL`, `EVIDENCIAS_DIR`, `CORS_ORIGENES` (comma-separated).
-- **Vision service (`vision/`)**: separate container (YOLOv11s `vision/modelos/yolov11s_placas.pt`, git-ignored, + RapidOCR), stdlib HTTP server on :8001 with **no published port**. A thread polls `GET /api/cola` with `ARGOS_CLAVE_VISION` and posts `/analisis`; a photo with no plate is sent as `error` (3 → `INCIERTO`), a detected-but-unreadable plate as `placa_candidata: null` with low confidence. The panel reaches it only through the backend proxy `/api/vision/{estado,detectar}` (session required; `detectar` is in-memory and never writes to disk). The Dockerfile swaps `opencv-python` (pulled by ultralytics) for the headless build; don't remove that step.
+- Config via `pydantic-settings` (`config.py`): `DATABASE_URL`, `EVIDENCIAS_DIR`, `CORS_ORIGENES`, `VISION_URL`, `CAMARA_MAX_ESPECTADORES`, `GOOGLE_CLIENT_ID`.
+- **Vision service (`vision/`)**: separate container (Deliberative Agent `AgenteVisionVial` over YOLOv11s `vision/modelos/yolov11s_placas.pt` + RapidOCR DBNet/SVTR), stdlib HTTP server on `:8001` with **no published port**. A thread polls `GET /api/cola` with `ARGOS_CLAVE_VISION`, runs fast Laplacian sharpness triage on up to 5 frames (`t0 ± 2`, `MAX_PASOS_MULTIFOTO = 6`), executes adaptive perceptual tools (low-light, backlight, ROI restoration, 1120 px multiscale, and `exploracion_ocr_escena` DBNet+OCR at 1280 px as a zero-box fallback for scale models / atypical angles → `RECUPERADO_OCR_ESCENA`), checks multi-vehicle ambiguity, calibrates with short/long-term memory, and posts `/analisis`. The panel reaches it only through `/api/vision/{estado,detectar}` (session required; `detectar` is in-memory and never writes to disk). The Dockerfile swaps `opencv-python` (pulled by ultralytics) for the headless build; don't remove that step.
 - A "sesión" is one field-capture day with its calibration (distance, limit, uncertainty, camera latency); events can only be registered into an open session.
 
 ### Frontend (`frontend/argos-glass/`)
@@ -73,10 +90,11 @@ capture agent (host, USB serial + RTSP) ──writes──► data/evidencias/  
 **Read `frontend/argos-glass/AGENTS.md` before changing the frontend** — it is the team's tool-agnostic contract (architecture, backend contract, privacy, honesty of UI content, styling tokens, done-checklist, known debt). Key points:
 
 - `src/api.ts` is the only place that calls `fetch`; `aEvento()`/`estadoUI()` adapt backend data to the UI model in `src/data.ts`. `REVISABLES` must match `backend/app/estados.py`.
-- `App.tsx` owns all state (polls `GET /api/eventos` every 5 s, loads the selected event's detail, posts reviews) and passes a `Ctx` to `pages.tsx`. Navigation is a `Page` union state, not a router: landing → login → dashboard.
+- `App.tsx` owns all state (polls `GET /api/eventos` every 5 s, loads the selected event's detail, posts reviews) and passes a `Ctx` to `pages.tsx`. Lists default to newest-first (`occurredAt DESC`), while *Revisión de placas* selects from `raw` (backend D2 priority order). Navigation is a `Page` union state, not a router: landing → login → dashboard.
+- `src/monitor.tsx` renders the live MJPEG stream (`/api/camara/stream`) and real 16-reading ESP32 histogram; `pages.tsx` polls `/api/camara/estado` and `/api/esp32/estado` with `{ sondeo: true }`.
 - Business rules (speed, D2, valid transitions) are never duplicated client-side; the backend is the source of truth.
 - The public landing never shows real events/evidence; event data is never stored in `localStorage`.
 
 ## Pending before pilot (from README)
 
-Real authentication (replace `X-Actor`/user picker with JWT or sessions), real capture agent (ESP32 serial, RTSP ring buffer, D1), replace demo users, define evidence retention period (Ley N.° 29733).
+Google OAuth setup (`GOOGLE_CLIENT_ID`), camera–sensor offset calibration (`CAMARA_DESFASE_MS` via red LED on GPIO 23) and optional `CUT2` (`v0.3`) firmware patch, rotate `.env` password and service API keys on the pilot laptop, define evidence retention period (Ley N.° 29733).

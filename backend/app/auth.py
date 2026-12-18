@@ -169,6 +169,27 @@ def cerrar_sesiones_de(conn, usuario_id: int, motivo: str) -> None:
     )
 
 
+def sesion_vigente(token: str) -> bool:
+    """Comprueba si una sesión sigue activa sin refrescar su inactividad (para streams largos)."""
+    if not token:
+        return False
+    ahora = datetime.now(timezone.utc)
+    with pool.connection() as conn:
+        s = conn.execute(
+            """SELECT a.creada_en, a.ultima_actividad, u.activo, u.debe_cambiar_contrasena
+               FROM sesiones_acceso a JOIN usuarios u ON u.id = a.usuario_id
+               WHERE a.token_hash = %s AND a.cerrada_en IS NULL""",
+            (sha256(token),),
+        ).fetchone()
+    if s is None or not s["activo"] or s["debe_cambiar_contrasena"]:
+        return False
+    if ahora - s["creada_en"] > timedelta(hours=config.sesion_horas_max):
+        return False
+    if ahora - s["ultima_actividad"] > timedelta(minutes=config.sesion_minutos_inactividad):
+        return False
+    return True
+
+
 def asegurar_admin_inicial() -> None:
     """Al arrancar: avisa en el log si nadie puede administrar ARGOS (no crea cuentas ni contraseñas solo)."""
     with pool.connection() as conn:

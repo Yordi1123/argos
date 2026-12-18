@@ -38,8 +38,10 @@ backend (FastAPI) ──JSON──► src/api.ts ──aEvento()──► Traffi
 | --- | --- | --- |
 | `src/api.ts` | Tipos del backend, cliente HTTP, adaptadores al modelo de UI, permisos por rol (`puede`) | **Único lugar con `fetch`.** Ningún componente llama a `fetch`. |
 | `src/data.ts` | Modelo de la UI (`TrafficEvent`, `EventState`, `Page`), menús, constantes | Sin lógica de red ni de estado. |
-| `src/App.tsx` | Estado global: sesión, eventos, sondeo cada 5 s, acciones (`commit`, `reset`), protección de páginas | Las páginas reciben `Ctx`; no crean estado global propio. |
-| `src/pages.tsx` | Páginas del panel que trabajan con eventos | Leen `c.events`, `c.detail`; actúan solo mediante funciones de `Ctx`. |
+| `src/App.tsx` | Estado global: sesión, eventos (listas ordenadas más recientes primero; cola de revisión priorizada por D2), sondeo cada 5 s, acciones (`commit`, `reset`), protección de páginas | Las páginas reciben `Ctx`; no crean estado global propio. |
+| `src/pages.tsx` | Páginas del panel que trabajan con eventos, dispositivos y configuración | Leen `c.events`, `c.detail`, estado real de cámara/ESP32; actúan solo mediante funciones de `Ctx` y `api.ts`. |
+| `src/monitor.tsx` + `monitor.css` | Vista en vivo MJPEG (`/api/camara/stream`) e histograma real de 16 lecturas del ESP32 | Sin video simulado; libera el cupo de espectador (máx. 2) al pausar o salir. |
+| `src/vision.tsx` + `vision.css` | Inspección en memoria (`/api/vision/detectar`) y traza deliberativa reutilizable `TrazaAgente` | Nunca guarda archivos ni crea eventos en disco. |
 | `src/login.tsx` · `src/cuenta.tsx` | Pantalla de acceso; cambio de contraseña (obligatorio o desde el perfil) | Nunca guardan credenciales: solo las envían a `api.ingresar` / `api.cambiarContrasena`. |
 | `src/google.ts` | Carga de Google Identity Services (implementación futura) | Único lugar que toca `window.google`. Solo se usa si el backend tiene `GOOGLE_CLIENT_ID`. |
 | `src/usuarios.tsx` | Administración de cuentas (solo ADMINISTRADOR) | Página con datos propios: llama a funciones de `api.ts`, nunca a `fetch`. |
@@ -183,7 +185,7 @@ sistema no hace**.
 
 - `dist/`, `node_modules/`: generados.
 - `package-lock.json` a mano: solo vía `npm`.
-- `nginx.conf` y `Dockerfile`: solo si la tarea es de despliegue (el proxy `/api/` es parte del contrato).
+- `nginx.conf` y `Dockerfile`: solo si la tarea es de despliegue (los proxies `/api/`, `/api/vision/detectar` y `/api/camara/stream` sin buffering son parte del contrato).
 - `public/argos-*.png`: logos oficiales.
 
 ## Deuda conocida (alpha)
@@ -194,13 +196,10 @@ a datos reales o elimínalo:
 - Dashboard: porcentajes de tendencia, sparklines, "Vehículos supervisados 1,284", "Tasa de cumplimiento 98.1 %"
   y las curvas de las pestañas HOY / SEMANA / MES (`CURVAS` en `pages.tsx`).
 - Reportes: los cuatro gráficos de barras y los porcentajes de tendencia de los KPI.
-- Dispositivos: el estado "Activo / Enlace estable" de cada equipo es fijo (no hay telemetría del agente).
-  La calibración sí viene de la sesión de captura.
-- Configuración: "CAM-01 · 1080p @ 30 FPS" fijo. La calibración y el conteo de evidencias son reales.
+- Dispositivos: la cámara (`CelularARGOS` V4L2), el microcontrolador ESP32, las barreras láser y la calibración de sesión vienen de datos reales del backend (`/api/camara/estado`, `/api/esp32/estado`, `/api/sesiones`).
+- Configuración: la cámara óptica, el desfase, la calibración del ESP32/sesión y el conteo de evidencias son reales.
 - No volver a poner certificaciones (INACAL), normas (D.S.) ni cifrados (AES) que el sistema no tiene.
-- Monitoreo en tiempo real (decisión del equipo para demostraciones, sin rótulo en la UI): el video
-  `public/monitoreo.mp4` es una grabación en bucle y las lecturas del radar, cortes de barrera y "Vehículos
-  medidos" se generan en el navegador (`src/radar.ts`). Reemplazar por la telemetría del agente real.
-  "CAM-01", "30 FPS", "1080p" siguen fijos en el código.
+- Monitoreo en tiempo real: conectado al flujo real MJPEG (`640×360`) de `agente/camara.py` (`/api/camara/stream`)
+  y a la telemetría real del ESP32 (`/api/esp32/estado`: velocidad, historial de 16 cruces y estado/fallas de B1/B2).
 - `index.css` importa Google Fonts: sin internet cae a la fuente del sistema. Debe servirse localmente.
-- `public/forest-bg.jpg` ya no se usa.
+- `public/forest-bg.jpg`, `public/monitoreo.mp4` y `public/monitoreo.webp` ya no se usan.
