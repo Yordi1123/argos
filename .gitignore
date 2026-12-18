@@ -1,0 +1,25 @@
+# Secretos
+.env
+docs/ARGOS_Informe-producto_IIU.docx
+CLAUDE.md
+
+# Evidencias y respaldos (datos personales: nunca a git)
+data/evidencias/*
+!data/evidencias/.gitkeep
+respaldos/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Pesos de modelos (binarios pesados: no subir a git)
+vision/modelos/*.pt
+vision/modelos/*.onnx
+!vision/modelos/.gitkeep
+
+# Node
+node_modules/
+dist/
+
+
