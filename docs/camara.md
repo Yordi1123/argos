@@ -114,7 +114,9 @@ python3 agente/camara.py --probar-captura
 python3 agente/camara.py --probar-captura --registrar-evento
 ```
 
-El agente de visión (`vision/agente.py`) ejecuta un **triaje rápido por nitidez Laplaciana** sobre hasta 5 fotogramas (~25 ms en CPU), evalúa primero el más nítido con prioridad leve hacia `t0` y deja constancia en `TrazaAgente` del fotograma seleccionado.
+El agente de visión (`vision/agente.py`) ejecuta un **triaje rápido por nitidez Laplaciana** sobre hasta 5 fotogramas (~130 ms en CPU), evalúa primero el más nítido con prioridad leve hacia `t0`, activa el respaldo profundo `exploracion_ocr_escena` (`DBNet+OCR` a 1280 px) si YOLOv11s no detecta carrocería completa (p. ej. carritos a escala en maqueta) y deja constancia en `TrazaAgente` del fotograma seleccionado.
+
+> Para el flujo completo disparado por las barreras láser, ver [`docs/esp32.md`](esp32.md).
 
 ---
 

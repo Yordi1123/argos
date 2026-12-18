@@ -26,11 +26,13 @@ python3 agente/esp32.py --listar-puertos
 ```
 
 ### Modo maqueta (`D = 0.20 m`, límite `1 km/h` para capturar bien en maqueta)
-> En campo el backend mantiene `VELOCIDAD_MIN = 5.0 km/h`; en sesiones de maqueta (`limite_kmh < 5`) ajusta automáticamente el mínimo al límite configurado de la sesión, permitiendo que cruces desde `1.1 km/h` entren directo a `EN_COLA → vision → EN_REVISION`.
+> En campo el backend mantiene `VELOCIDAD_MIN = 5.0 km/h`; en sesiones de maqueta (`limite_kmh < 5`) ajusta automáticamente el mínimo al límite configurado de la sesión, permitiendo que cruces desde `1.1 km/h` entren directo a `EN_COLA → vision → EN_REVISION`. Si deseas disparar desde `> 1.0 km/h` exactos, añade `--incertidumbre 0`.
 
 ```bash
 python3 agente/esp32.py --modo maqueta
 ```
+
+> **Tip para validación de placas en maqueta:** el agente de visión incluye respaldo `DBNet+OCR` (`RECUPERADO_OCR_ESCENA`) para carritos a escala. Para poder **Confirmar** el dictamen humano en *Revisión de placas*, usa una placa impresa con los **6 caracteres** del formato peruano SIIV (`ABC-123`). Los eventos nuevos aparecen inmediatamente arriba en *Monitoreo*, *Dashboard*, *Eventos Detectados* y *Evidencias*. Ver también [`docs/camara.md`](camara.md).
 
 ### Modo campo (`D = 3.0 m`, `VMIN = 5 km/h`, `DBG = 0`)
 ```bash

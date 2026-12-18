@@ -38,8 +38,10 @@ backend (FastAPI) ──JSON──► src/api.ts ──aEvento()──► Traffi
 | --- | --- | --- |
 | `src/api.ts` | Tipos del backend, cliente HTTP, adaptadores al modelo de UI, permisos por rol (`puede`) | **Único lugar con `fetch`.** Ningún componente llama a `fetch`. |
 | `src/data.ts` | Modelo de la UI (`TrafficEvent`, `EventState`, `Page`), menús, constantes | Sin lógica de red ni de estado. |
-| `src/App.tsx` | Estado global: sesión, eventos, sondeo cada 5 s, acciones (`commit`, `reset`), protección de páginas | Las páginas reciben `Ctx`; no crean estado global propio. |
-| `src/pages.tsx` | Páginas del panel que trabajan con eventos | Leen `c.events`, `c.detail`; actúan solo mediante funciones de `Ctx`. |
+| `src/App.tsx` | Estado global: sesión, eventos (listas ordenadas más recientes primero; cola de revisión priorizada por D2), sondeo cada 5 s, acciones (`commit`, `reset`), protección de páginas | Las páginas reciben `Ctx`; no crean estado global propio. |
+| `src/pages.tsx` | Páginas del panel que trabajan con eventos, dispositivos y configuración | Leen `c.events`, `c.detail`, estado real de cámara/ESP32; actúan solo mediante funciones de `Ctx` y `api.ts`. |
+| `src/monitor.tsx` + `monitor.css` | Vista en vivo MJPEG (`/api/camara/stream`) e histograma real de 16 lecturas del ESP32 | Sin video simulado; libera el cupo de espectador (máx. 2) al pausar o salir. |
+| `src/vision.tsx` + `vision.css` | Inspección en memoria (`/api/vision/detectar`) y traza deliberativa reutilizable `TrazaAgente` | Nunca guarda archivos ni crea eventos en disco. |
 | `src/login.tsx` · `src/cuenta.tsx` | Pantalla de acceso; cambio de contraseña (obligatorio o desde el perfil) | Nunca guardan credenciales: solo las envían a `api.ingresar` / `api.cambiarContrasena`. |
 | `src/google.ts` | Carga de Google Identity Services (implementación futura) | Único lugar que toca `window.google`. Solo se usa si el backend tiene `GOOGLE_CLIENT_ID`. |
 | `src/usuarios.tsx` | Administración de cuentas (solo ADMINISTRADOR) | Página con datos propios: llama a funciones de `api.ts`, nunca a `fetch`. |
@@ -183,7 +185,7 @@ sistema no hace**.
 
 - `dist/`, `node_modules/`: generados.
 - `package-lock.json` a mano: solo vía `npm`.
-- `nginx.conf` y `Dockerfile`: solo si la tarea es de despliegue (el proxy `/api/` es parte del contrato).
+- `nginx.conf` y `Dockerfile`: solo si la tarea es de despliegue (los proxies `/api/`, `/api/vision/detectar` y `/api/camara/stream` sin buffering son parte del contrato).
 - `public/argos-*.png`: logos oficiales.
 
 ## Deuda conocida (alpha)

@@ -7,19 +7,23 @@ placa candidata para que **una persona autorizada tome la decisión final**.
 ## Arquitectura
 
 ```
-                   Laptop de campo
-┌────────────────────────────────────────────────────────────────┐
-│  FUERA de Docker                    Docker Compose              │
-│  ┌──────────────────┐   HTTP   ┌─────────┐  SQL  ┌──────────┐   │
-│  │ Agente captura   │ ───────► │ backend │ ────► │    db    │   │
-│  │ ESP32 (serial)   │ :8000    │ FastAPI │       │ Postgres │   │
-│  │ Cámara (RTSP)    │          └────▲────┘       └──────────┘   │
-│  └────────┬─────────┘               │ /api                      │
-│           │ escribe            ┌────┴─────┐                     │
-│           ▼                    │ frontend │ ◄── Revisor :8080   │
-│   data/evidencias/ ──(lectura)─┤  nginx   │                     │
-│                                └──────────┘                     │
-└────────────────────────────────────────────────────────────────┘
+                        Laptop de campo (Ubuntu / host)
+┌────────────────────────────────────────────────────────────────────────┐
+│  FUERA de Docker                              Docker Compose           │
+│  ┌────────────────────┐    HTTP/127.0.0.1    ┌─────────┐  SQL  ┌────┐ │
+│  │ agente/esp32.py    │ ───────────────────► │ backend │ ────► │ db │ │
+│  │ (USB serial v0.2)  │    :8000 /api/*      │ FastAPI │       │PG16│ │
+│  └────────┬───────────┘                      └────▲────┘       └────┘ │
+│           │ POST :8090/capturar                   │ /api   ▲          │
+│           ▼                                  ┌────┴─────┐  │ cola     │
+│  ┌────────────────────┐   ingesta 640×360    │ frontend │ ┌┴───────┐  │
+│  │ agente/camara.py   │ ───────────────────► │  nginx   │ │ vision │  │
+│  │ (scrcpy · V4L2)    │                      │  :8080   │ │YOLO+OCR│  │
+│  └────────┬───────────┘                      └──────────┘ └────────┘  │
+│           │ escribe 5 JPG 1080p + SHA-256         ▲            ▲      │
+│           ▼                                       │            │      │
+│   data/evidencias/ ──────── (solo lectura :ro) ───┴────────────┘      │
+└────────────────────────────────────────────────────────────────────────┘
 ```
 
 | Servicio | Tecnología | Responsabilidad | Puerto |
@@ -59,6 +63,25 @@ docker compose exec backend python -m app.claves crear vision VALIDACION_IA
 - Panel: http://localhost:8080 (ingresa con el correo y la contraseña temporal del paso anterior)
 - Documentación interactiva de la API: http://localhost:8000/docs
 
+### Operación con hardware real (cámara del celular + ESP32)
+
+Con los contenedores Docker saludables y `ARGOS_CLAVE_AGENTE` configurada en `.env`, abre 3 terminales en la raíz del proyecto:
+
+```bash
+# Terminal 1: cámara virtual V4L2 (CelularARGOS) + scrcpy
+./scripts/camara.sh
+
+# Terminal 2: lector único V4L2 (búfer circular 1080p + vista previa 640×360 bajo demanda)
+python3 agente/camara.py
+
+# Terminal 3: lector serial del ESP32 (elige maqueta o campo)
+python3 agente/esp32.py --modo maqueta          # D=0.20 m, LIM=1 km/h, INC=0.1, VMIN=0
+# python3 agente/esp32.py --modo campo          # D=3.00 m, LIM=40 km/h, VMIN=5
+```
+
+- Detalle de cámara, parámetros `.env`, prueba `--probar-captura` y calibración: [`docs/camara.md`](docs/camara.md).
+- Detalle de protocolo ESP32 v0.2, permisos `dialout` y modos de prueba: [`docs/esp32.md`](docs/esp32.md).
+
 ### Probar sin hardware
 
 ```bash
@@ -79,7 +102,7 @@ Las personas entran con **correo y contraseña** de una cuenta que creó un admi
 | `ADMINISTRADOR` | Correo + contraseña | Todo, incluida la gestión de cuentas |
 | `REVISOR` | Correo + contraseña | Ver eventos y emitir dictámenes |
 | `OPERADOR` | Correo + contraseña | Ver eventos (solo lectura), abrir y cerrar jornadas |
-| Agente de captura | `X-Api-Key` (rol `OPERADOR`) | Abrir jornadas y registrar eventos |
+| Agente de captura (cámara / ESP32) | `X-Api-Key` (rol `OPERADOR`) | Abrir jornadas, enviar telemetría/video en vivo y registrar eventos |
 | Módulo de visión | `X-Api-Key` (rol `VALIDACION_IA`) | Leer la cola y registrar análisis |
 
 - **Contraseñas:** solo se guarda su hash Argon2id. Mínimo 10 caracteres y distinta del correo.
@@ -190,16 +213,20 @@ Incluye el volcado de la base, las evidencias comprimidas y un `SHA256SUMS`.
 argos/
 ├── docker-compose.yml
 ├── .env.example
-├── docs/{arquitectura,vision,versionado}.md
+├── docs/{arquitectura,vision,camara,esp32,versionado}.md
 ├── db/init/01..04_*.sql       # esquema, autenticación, contraseñas y agente de visión
 ├── backend/                   # FastAPI (API, máquina de estados, D1/D2, seguridad)
-│   └── app/{main,config,db,estados,esquemas,auth,contrasenas,cuentas,claves}.py, routers/
-├── vision/                    # Agente Inteligente de Visión Vial (YOLOv11s + RapidOCR)
+│   └── app/{main,config,db,estados,esquemas,auth,contrasenas,cuentas,claves}.py
+│       └── routers/{auth,usuarios,sesiones,eventos,vision,camara,esp32}.py
+├── vision/                    # Agente Inteligente de Visión Vial (YOLOv11s + RapidOCR DBNet/SVTR)
 │   └── {agente,herramientas,memoria,detector,servicio}.py, modelos/
-├── frontend/argos-glass/      # React + TS → nginx (proxy /api → backend)
-├── agente/simulador.py        # contrato de referencia para el agente de captura
-├── scripts/{respaldo,version}.sh
-└── data/evidencias/           # fotos selladas con SHA-256 (fuera de git)
+├── frontend/argos-glass/      # React 19 + TS → nginx (proxy /api y /api/camara/stream)
+├── agente/
+│   ├── camara.py              # lector único V4L2, búfer 1080p, /capturar (5 cuadros) y preview 640×360
+│   ├── esp32.py               # lector serial ESP32 v0.2 (+ CUT2), D1, telemetría y sidecars
+│   └── simulador.py           # pruebas del pipeline sin hardware (sintéticas o --foto)
+├── scripts/{camara,respaldo,version}.sh
+└── data/evidencias/           # fotos 1080p selladas con SHA-256 (fuera de git)
 ```
 
 ## Pendiente antes del piloto
